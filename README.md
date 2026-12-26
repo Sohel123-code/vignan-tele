@@ -1,6 +1,6 @@
 ﻿# VIIT AI Feedback
 
-React and Vite college administration interface. The homepage retains the supplied Framer template. The admin portal uses the VIIT logo, readable cards, and a navigation drawer that opens on demand. Calling uses Outpero's direct v1 API with automatic result polling: no ngrok or webhook is required. See **[CALLING_SETUP.md](CALLING_SETUP.md)** for agent selection, credentials, migration and hosting.
+React and Vite college administration interface. The homepage retains the supplied Framer template. The admin portal uses the VIIT logo, readable cards, and a navigation drawer that opens on demand. Calling stores uploaded student lists and phones parents using Exotel and Sarvam AI. See **[CALLING_SETUP.md](CALLING_SETUP.md)**.
 
 ## Run
 
@@ -35,12 +35,11 @@ The public API key cannot create tables or SQL functions. Missing database objec
 
 ## Administration
 
-- **Dashboard:** college totals, activity trend (7/30/90 days), attendance breakdown, feedback status, prepared communication setups, branch distribution, and paginated history across all sections. Select a history entry's class to open that section. Date boundaries use Asia/Kolkata. Attendance counts marked student-days, not unique students. Feedback and setup charts are all time. Counters and chart fills animate from zero after data loads, with hover details and reduced-motion support. Zero-data states are real; no example statistics are inserted.
-- **Navigation:** hamburger > Branches > branch dropdown > year > section. Selecting a section closes the drawer and opens its page, with Calling, Mentoring & attendance, Feedback, Students, and saved setups inside the page. Changing branch/year clears the previous section. The main Branches page still offers Add branch and Add section.
+- **Dashboard:** college totals, activity trend (7/30/90 days), feedback status, prepared communication setups, branch distribution, and paginated history across all sections. Select a history entry's class to open that section. Date boundaries use Asia/Kolkata. Feedback and setup charts are all time. Counters and chart fills animate from zero after data loads, with hover details and reduced-motion support. Zero-data states are real; no example statistics are inserted.
+- **Navigation:** hamburger > Branches > branch dropdown > year > section. Selecting a section closes the drawer and opens its page, with Calling, Feedback, Students, and saved setups inside the page. Changing branch/year clears the previous section. The main Branches page still offers Add branch and Add section.
 - **Students:** upload CSV/XLSX, validate and edit, confirm, and save to the selected section. Existing student IDs are protected from overwrites. Lists can be exported.
-- **Attendance:** manually mark present, absent, or late for a date, then save. Failed saves retain pending changes.
 - **Feedback:** record a concern and move it from pending to reviewed to resolved.
-- **Calling:** create a section campaign, select an Instant/outbound Outpero agent, edit ordered/typed questions, generate its script, import Excel contacts, check without dialing, start/pause/retry and view live feedback with transcripts, captured answers and CSV export. The Node backend automatically polls Outpero, even when the browser closes. Root `.env` credentials are supported. Existing prepared communication setups remain available under a collapsed preparation option; they do not place calls.
+- **Calling:** upload the parent call list in Excel. Students are saved to the section and shown in one searchable table. Each parent can be called by an AI voice agent; results appear under Feedback.
 - **Faculty:** add and view name, email, branch, and designation; search or filter by branch. Faculty email addresses are unique, ignoring case.
 
 Branches, sections, students, attendance, feedback, communication setups, activity history, and faculty are saved in Supabase. Unsaved forms do not survive a page reload. Older browser-local campaign records are not automatically imported into these tables.
@@ -49,7 +48,7 @@ Branches, sections, students, attendance, feedback, communication setups, activi
 
 CSV or first worksheet of XLSX, up to 5 MB / 5,000 students per upload. Required columns: `student_id`, `student_name`, `parent_name`, `phone`. Optional columns: `attendance`, `marks`, `language`, `feedback_topic`.
 
-Phone numbers must be valid Indian mobile numbers. Attendance/marks range from 0 to 100. Supported languages: English and Telugu. Feedback topics: Class, Hostel, Bus. Mentoring setups require attendance; feedback setups require a topic. Questions allow 1-10 entries, up to 300 characters each. Call preferences are configuration only.
+Phone numbers must be valid Indian mobile numbers. Attendance/marks range from 0 to 100. Supported languages: English and Telugu. Feedback topics: Class, Hostel, Bus. Feedback setups require a topic. Questions allow 1-10 entries, up to 300 characters each. Call preferences are configuration only.
 
 ## Verification
 

@@ -4,75 +4,44 @@ import {readFileSync} from 'node:fs';
 import * as XLSX from 'xlsx';
 import {PGlite} from '@electric-sql/pglite';
 import {normalizePhone} from '../server/lib/phone.js';
-import {parseContacts} from '../server/lib/upload.js';
-import {mapOutperoPayload,sendLeadToOutpero} from '../server/lib/outpero.js';
-import {extractAnswers,validateAnswers} from '../server/lib/extract.js';
-import {eventKey,createWorker} from '../server/lib/worker.js';
+import {parseCallList,sampleWorkbook,uploadName} from '../server/lib/upload.js';
+import {saveStudents} from '../server/lib/students.js';
 import {createApp} from '../server/app.js';
-import {readConfig,readiness} from '../server/lib/config.js';
-import {generateScript} from '../server/lib/script.js';
+import {readConfig} from '../server/lib/config.js';
 
 function workbook(rows,type='xlsx'){const b=XLSX.utils.book_new();XLSX.utils.book_append_sheet(b,XLSX.utils.aoa_to_sheet(rows),'Contacts');return XLSX.write(b,{type:'buffer',bookType:type});}
-test('contact normalization and XLS/XLSX validation preserve rows and reject malformed numbers',()=>{
+test('the prescribed XLS/XLSX call list keeps every row and takes the parent number, not the student number',()=>{
  for(const phone of ['9876543210','919876543210','09876543210','+91 98765-43210'])assert.equal(normalizePhone(phone),'+919876543210');
  for(const phone of ['abc9876543210','++919876543210','123',null,''])assert.equal(normalizePhone(phone),null);
+ const headings=['Student ID','Student Name','Parent Name','Student Phone','Phone','Parent / Guardian Phone','Branch'];
  for(const type of ['xlsx','xls']){
-  const result=parseContacts(workbook([['Name','Mobile','Branch'],['Parent',9876543210,'CSE'],['Other','+919876543211','ECE'],['Invalid','bad',''],['Duplicate','919876543210','']],type));
-  assert.equal(result.good.length,2);assert.equal(result.duplicates,1);assert.deepEqual(result.rejected,[{row:4,reason:'Invalid phone number'}]);assert.equal(result.good[0].extra.branch,'CSE');
+  const rows=parseCallList(workbook([headings,['S1','Asha','Ravi','9111111111','9222222222',9876543210,'CSE'],[],['S2','Kiran','','','','bad','']],type));
+  assert.equal(rows.length,2);assert.equal(rows[0].phone,'+919876543210');assert.equal(rows[0].parent_name,'Ravi');assert.equal(rows[0].details.branch,'CSE');assert.equal(rows[0].details.student_phone,'9111111111');assert.equal(rows[0].reason,null);
+  assert.equal(rows[1].row,4);assert.equal(rows[1].phone,null);assert.match(rows[1].reason,/parent_name is empty; Invalid parent phone/);
  }
- assert.throws(()=>parseContacts(workbook([['email'],['a@b.c']])),/phone/);
- assert.throws(()=>parseContacts(workbook([['phone'],...Array.from({length:201},()=>['9876543210'])])),/200 rows/);
+ assert.equal(parseCallList(workbook([['student_id','student_name','guardian_name','guardian_mobile_number'],['S1','A','G','9876543210']]))[0].phone,'+919876543210');
+ assert.throws(()=>parseCallList(sampleWorkbook()),/No usable rows/,'The untouched template cannot be imported');
+ assert.throws(()=>parseCallList(workbook([['name','phone'],['A','9876543210']])),/student_id, student_name/);
+ assert.throws(()=>parseCallList(workbook([['student_id','student_name','parent_name','student_phone'],['S1','A','P','9876543210']])),/parent_phone/);
+ assert.throws(()=>parseCallList(workbook([['student_id','student_name','parent_name','parent_phone'],...Array.from({length:201},()=>['S','A','P','9876543210'])])),/200 rows/);
+ assert.equal(uploadName(Buffer.from('తరగతి.xlsx').toString('latin1')),'తరగతి.xlsx');
 });
-test('provider adapter sends only documented fields and marks transport uncertainty',async()=>{
- const config={outperoBaseUrl:'https://example.test/api',slug:'demo',leadSecret:'test'};
- let request;
- const result=await sendLeadToOutpero({phone:'+919876543210',name:'Test',id:'internal'},config,async(url,init)=>{request={url,init};return new Response(JSON.stringify({call_id:'provider-1'}),{status:202});});
- assert.equal(request.url,'https://example.test/api/lead-intake/demo');assert.deepEqual(JSON.parse(request.init.body),{phone:'+919876543210',name:'Test'});assert.equal(result.callId,'provider-1');
- await assert.rejects(sendLeadToOutpero({},config,async()=>{throw new Error('timeout');}),e=>e.uncertain===true);
- await assert.rejects(sendLeadToOutpero({},config,async()=>new Response('',{status:500})),e=>e.uncertain===true);
- await assert.rejects(sendLeadToOutpero({},config,async()=>new Response('',{status:401})),e=>e.uncertain===false);
- assert.equal(mapOutperoPayload({status:'no_answer',summary:'Nobody picked up'}).status,'no_answer');
- assert.equal(mapOutperoPayload({status:'ringing'}).status,null);
- assert.equal(mapOutperoPayload({status:'opt_out'}).status,'do_not_call');
- assert.equal(mapOutperoPayload({recording_url:'javascript:alert(1)'}).recordingUrl,null);
- assert.equal(eventKey({call_id:'1',status:'ringing'}),eventKey({status:'ringing',call_id:'1'}));
- assert.notEqual(eventKey({call_id:'1',status:'ringing'}),eventKey({call_id:'1',status:'completed'}));
+test('uploaded students are added once, with invalid optional values made safe',async()=>{
+ let inserted;
+ const db={from(table){assert.equal(table,'students');return {select(){return this;},eq(){return this;},async limit(){return {data:[{student_id:'OLD1'}]};},async insert(rows){inserted=rows;return {};}};}};
+ const row=(student_id,details={},reason=null)=>({student_id,student_name:'A',parent_name:'P',phone:'+919876543210',details,reason});
+ assert.equal(await saveStudents(db,'s1',[row('old1'),row('N1',{attendance:'92%',marks:'400',language:'Hindi',feedback_topic:'bus'}),row('n1'),row('BAD',{},'Invalid parent phone number')]),1);
+ assert.deepEqual(inserted,[{section_id:'s1',student_id:'N1',student_name:'A',parent_name:'P',phone:'+919876543210',attendance:92,marks:null,language:'English',feedback_topic:'Bus'}]);
 });
-test('answer extraction validates questions and preserves transcript when optional extraction fails',async()=>{
- const qs=[{id:'q1',question_text:'Rate it',answer_type:'rating'},{id:'q2',question_text:'Satisfied?',answer_type:'yes_no'}];
- const result=validateAnswers({items:[{question_id:'q1',answer:12},{question_id:'q2',answer:'YES'}],rating:7,sentiment:'invented'},qs);
- assert.equal(result.items[0].answered,false);assert.equal(result.items[1].answer,'yes');assert.equal(result.rating,null);assert.equal(result.sentiment,null);
- assert.equal((await extractAnswers(qs,{transcript:'Hello'},{})).source,'not_requested');
- const failed=await extractAnswers(qs,{transcript:'Hello'},{anthropicKey:'test',anthropicModel:'test'},async()=>new Response('bad',{status:500}));
- assert.equal(failed.source,'failed');assert.deepEqual(failed.items,[]);
- assert.match(generateScript({language:'te'},qs),/Telugu/);
- assert.equal(readiness(readConfig({})).ready,false);
-});
-test('persistent worker claims once, sends sequentially, and quarantines uncertain requests',async()=>{
- const writes=[];let claimed=false,sends=0;
- const db={async rpc(name,args){writes.push([name,args]);if(name==='calling_claim'){if(claimed)return {data:null};claimed=true;return {data:{contact:{id:'c',phone:'+919876543210'},attempt:{id:'a'}}};}return {data:null};},from(){return {select(){return this;},eq(){return this;},order(){return this;},async limit(){return {data:[]};}};}};
- const config={...readConfig({}),mode:'lead',outperoBaseUrl:'https://example.test',slug:'demo',leadSecret:'test',verified:true,webhookSecret:'a'.repeat(32),allowedPhones:['+919876543210']};
- const worker=createWorker(db,config,{send:async()=>{sends++;throw Object.assign(new Error('Delivery uncertain'),{uncertain:true});},log:()=>{}});
- await Promise.all([worker.tick(),worker.tick()]);await worker.tick();
- assert.equal(sends,1);const delivery=writes.find(([name])=>name==='calling_delivery')[1];assert.equal(delivery.p_status,'needs_review');assert.equal(delivery.p_call,'a');await worker.stop();
-});
-test('API validates trusted admin role and webhook secret, stores before acknowledging, deduplicates',async()=>{
- const stored=new Set();let writes=0,shouldFail=false;
- const db={auth:{getUser:async token=>({data:{user:{id:'11111111-1111-4111-8111-111111111111',app_metadata:{role:token==='admin'?'admin':'student'},user_metadata:{role:'admin'}}}})},from(table){assert.equal(table,'calling_webhook_events');return {insert:async row=>{writes++;if(shouldFail)return {error:{code:'DATABASE_UNAVAILABLE'}};if(stored.has(row.event_id))return {error:{code:'23505'}};stored.add(row.event_id);return {error:null};}};}};
- const config={...readConfig({}),mode:'lead',webhookSecret:'a'.repeat(32)};
- const server=createApp({db,config}).listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
- const base=`http://127.0.0.1:${server.address().port}`;
+test('API requires a trusted admin role and allows only configured origins',async()=>{
+ const db={auth:{getUser:async token=>({data:{user:{id:'u',app_metadata:{role:token==='admin'?'admin':'student'},user_metadata:{role:'admin'}}}})}};
+ const server=createApp({db,config:readConfig({})}).listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ const url=`http://127.0.0.1:${server.address().port}/api/calling/sample`;
+ const get=(token,origin='http://localhost:5173')=>fetch(url,{headers:{Origin:origin,...(token?{Authorization:`Bearer ${token}`}:{})}});
  try{
-  assert.equal((await fetch(base+'/api/calling/config')).status,401);
-  assert.equal((await fetch(base+'/api/calling/config',{headers:{Authorization:'Bearer student'}})).status,403);
-  assert.equal((await fetch(base+'/api/calling/config',{headers:{Authorization:'Bearer admin'}})).status,200);
-  const request={method:'POST',headers:{'Content-Type':'application/json','x-webhook-secret':'wrong'},body:JSON.stringify({eventId:'test',status:'completed'})};
-  assert.equal((await fetch(base+'/api/webhook/outpero',request)).status,401);assert.equal(writes,0);
-  request.headers['x-webhook-secret']=config.webhookSecret;
-  assert.equal((await fetch(base+'/api/webhook/outpero',request)).status,200);
-  assert.deepEqual(await (await fetch(base+'/api/webhook/outpero',request)).json(),{duplicate:true});
-  shouldFail=true;request.body=JSON.stringify({eventId:'next'});assert.equal((await fetch(base+'/api/webhook/outpero',request)).status,500);
-  assert.equal((await fetch(base+'/api/campaigns/not-a-uuid',{headers:{Authorization:'Bearer admin'}})).status,400);
+  assert.equal((await get()).status,401);assert.equal((await get('student')).status,403);
+  const ok=await get('admin');assert.equal(ok.status,200);assert.equal(ok.headers.get('access-control-allow-origin'),'http://localhost:5173');
+  assert.equal((await get('admin','https://untrusted.example')).headers.get('access-control-allow-origin'),null);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
@@ -131,6 +100,23 @@ test('calling SQL is rerunnable: atomic uploads, queue, pause, webhook idempoten
   assert.equal((await db.query('select * from calling_contacts')).rows.length,2);
   await assert.rejects(db.query("update calling_contacts set call_status='pending'"),e=>e.code==='42501');
   await assert.rejects(db.query('select * from calling_webhook_events'),e=>e.code==='42501');
+  await db.exec('reset role');
+  await db.exec('set role service_role');
+  const importList=async(campaign,rows,max=2)=>(await db.query('select calling_import($1,$2::jsonb) result',[campaign,JSON.stringify({actor,file_name:'parents.xlsx',max_contacts:max,campaign:{section_id:section,name:'Imported list',language:'te'},questions:[{question_text:'How was college?',answer_type:'text'}],rows})])).rows[0].result;
+  const line=(row,number,reason=null)=>({row,student_id:'S'+row,student_name:'Student '+row,parent_name:'Parent '+row,phone:reason?null:number,phone_as_entered:number,details:{attendance:'90'},reason});
+  const imported=await importList(null,[line(2,'+919800000001'),line(3,'+919800000001'),line(4,'+919800000002'),line(5,'+919800000003'),line(6,'bad','Invalid parent phone number')]);
+  assert.deepEqual([imported.inserted,imported.duplicates,imported.over_limit],[2,1,1]);
+  const stored=(await db.query('select * from calling_upload_rows where upload_id=$1 order by row_number',[imported.upload_id])).rows;
+  assert.deepEqual(stored.map(r=>r.status),['accepted','duplicate','accepted','over_limit','rejected']);
+  assert.equal(stored[0].contact_id,stored[1].contact_id,'Siblings share one call');assert.equal(stored[3].parent_phone,'+919800000003');assert.equal(stored[4].phone_as_entered,'bad');
+  const again=await importList(imported.campaign_id,[line(2,'+919800000001')]);assert.equal(again.inserted,0);assert.equal(again.duplicates,1);
+  const count=async()=>(await db.query('select count(*)::int n from calling_campaigns')).rows[0].n;
+  const before=await count();
+  await assert.rejects(importList(null,[{...line(2,'+919800000009'),row:'x'}]));assert.equal(await count(),before,'A failed import leaves no partial campaign');
+  await assert.rejects(importList(c.id,[line(2,'+919800000009')]),/new campaign/);
+  await db.exec(`reset role;set role authenticated;set request.jwt.claims='{"app_metadata":{"role":"student"}}';`);
+  assert.equal((await db.query('select * from calling_upload_rows')).rows.length,0);
+  await assert.rejects(db.query("select calling_import(null,'{}')"),e=>e.code==='42501');
   await db.exec('reset role');
   const seed=readFileSync('supabase/seed-parent-feedback.sql','utf8').replace("section_text text := '<SECTION_ID>'",`section_text text := '${section}'`);
   await db.exec(seed);

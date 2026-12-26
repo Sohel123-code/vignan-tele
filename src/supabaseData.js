@@ -35,10 +35,12 @@ export function addStudents(sectionId,students) {
   // One statement makes the upload atomic; a duplicate never overwrites an existing student.
   return result(client().from('students').insert(rows));
 }
-export function fetchAttendance(sectionId,date) {
-  return all(()=>client().from('attendance_records').select('*, students!inner(student_name,student_id,section_id)').eq('students.section_id',sectionId).eq('date',date).order('id'));
+// Results of parent calls for one section, newest first.
+export function fetchCallFeedback(sectionId) {
+  return all(()=>client().from('calling_feedback')
+    .select('id,summary,transcript,sentiment,rating,answers,recording_url,created_at,calling_calls(status,duration_seconds),calling_contacts!inner(name,phone,extra,calling_upload_rows(student_id,student_name),calling_campaigns!inner(section_id))')
+    .eq('calling_contacts.calling_campaigns.section_id',sectionId).order('created_at',{ascending:false}).order('id'));
 }
-export function bulkMarkAttendance(records) { return result(client().from('attendance_records').upsert(records,{onConflict:'student_id,date'})); }
 export function fetchFeedback(sectionId) { return all(()=>client().from('feedback_records').select('*, students(student_name,student_id)').eq('section_id',sectionId).order('created_at',{ascending:false}).order('id')); }
 export function addFeedback(sectionId,studentDbId,feedbackType,content) {
   return result(client().from('feedback_records').insert({section_id:sectionId,student_id:studentDbId||null,feedback_type:feedbackType,content:content.trim()}).select().single());

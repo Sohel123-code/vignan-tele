@@ -51,12 +51,30 @@ alter table public.calling_calls add column if not exists last_polled_at timesta
 alter table public.calling_calls add column if not exists sync_error text;
 alter table public.calling_feedback add column if not exists captured jsonb not null default '{}';
 alter table public.calling_feedback add column if not exists recording_expires_at timestamptz;
+-- One row per uploaded Excel file, and one row per line of that file. Rejected,
+-- duplicate and over-limit lines are kept too, so nothing from the sheet is lost.
+create table if not exists public.calling_uploads (
+ id uuid primary key default gen_random_uuid(), campaign_id uuid not null references public.calling_campaigns(id) on delete cascade,
+ file_name text not null, total_rows integer not null default 0, accepted_rows integer not null default 0,
+ duplicate_rows integer not null default 0, over_limit_rows integer not null default 0, rejected_rows integer not null default 0,
+ uploaded_by uuid references auth.users(id), created_at timestamptz not null default now()
+);
+create table if not exists public.calling_upload_rows (
+ id uuid primary key default gen_random_uuid(), upload_id uuid not null references public.calling_uploads(id) on delete cascade,
+ contact_id uuid references public.calling_contacts(id) on delete set null, row_number integer not null,
+ student_id text, student_name text, parent_name text, parent_phone text, phone_as_entered text,
+ details jsonb not null default '{}',
+ status text not null check(status in ('accepted','duplicate','over_limit','rejected')), reason text,
+ created_at timestamptz not null default now(), unique(upload_id,row_number)
+);
+create index if not exists calling_uploads_campaign on public.calling_uploads(campaign_id,created_at desc);
+create index if not exists calling_upload_rows_contact on public.calling_upload_rows(contact_id);
 create index if not exists calling_contacts_campaign on public.calling_contacts(campaign_id,call_status);
 create index if not exists calling_calls_contact on public.calling_calls(contact_id,created_at desc);
 create index if not exists calling_events_pending on public.calling_webhook_events(status,received_at);
 
 do $$ declare t text; begin
- foreach t in array array['calling_campaigns','calling_questions','calling_contacts','calling_calls','calling_feedback','calling_webhook_events','calling_suppressions'] loop
+ foreach t in array array['calling_campaigns','calling_questions','calling_contacts','calling_calls','calling_feedback','calling_webhook_events','calling_suppressions','calling_uploads','calling_upload_rows'] loop
   execute format('alter table public.%I enable row level security',t);
   execute format('revoke all on public.%I from public,anon,authenticated',t);
   execute format('grant all on public.%I to service_role',t);
@@ -126,6 +144,44 @@ declare c calling_campaigns; q jsonb; n integer; total integer; inserted integer
   return jsonb_build_object('requeued',n);
  else raise exception 'Unknown action' using errcode='22023'; end if;
  return to_jsonb(c);
+end $$;
+
+-- Save one parsed Excel file. With no campaign ID, the campaign and its questions are
+-- created in the same transaction, so a failed upload never leaves a partial campaign.
+create or replace function public.calling_import(p_campaign uuid,p_data jsonb)
+returns jsonb language plpgsql security invoker set search_path=public as $$
+declare c calling_campaigns; u calling_uploads; x jsonb; cid uuid; campaign uuid:=p_campaign; total integer; state text; why text; begin
+ perform pg_advisory_xact_lock(8675309);
+ if campaign is null then
+  campaign:=(calling_mutate('create',null,(p_data->'campaign')||jsonb_build_object('actor',p_data->>'actor'))->>'id')::uuid;
+  perform calling_mutate('questions',campaign,jsonb_build_object('questions',p_data->'questions'));
+ end if;
+ select * into c from calling_campaigns where id=campaign for update;
+ if not found then raise exception 'Campaign not found' using errcode='P0002'; end if;
+ if c.status<>'draft' or exists(select 1 from calling_calls a join calling_contacts t on t.id=a.contact_id where t.campaign_id=campaign) then
+  raise exception 'Create a new campaign to change a started script or contact list' using errcode='22023'; end if;
+ select count(*) into total from calling_contacts where campaign_id=campaign;
+ insert into calling_uploads(campaign_id,file_name,uploaded_by) values(campaign,p_data->>'file_name',(p_data->>'actor')::uuid) returning * into u;
+ for x in select value from jsonb_array_elements(p_data->'rows') loop
+  cid:=null; why:=x->>'reason';
+  if why is not null then state:='rejected';
+  else
+   select id into cid from calling_contacts where campaign_id=campaign and phone=x->>'phone';
+   if cid is not null then state:='duplicate'; why:='Same parent number; one call covers both rows';
+   elsif total>=(p_data->>'max_contacts')::integer then state:='over_limit'; why:='Saved, but over the calling limit of '||(p_data->>'max_contacts');
+   else
+    insert into calling_contacts(campaign_id,name,phone,extra) values(campaign,x->>'parent_name',x->>'phone',coalesce(x->'details','{}')) returning id into cid;
+    state:='accepted'; total:=total+1;
+   end if;
+  end if;
+  insert into calling_upload_rows(upload_id,contact_id,row_number,student_id,student_name,parent_name,parent_phone,phone_as_entered,details,status,reason)
+  values(u.id,cid,(x->>'row')::integer,x->>'student_id',x->>'student_name',x->>'parent_name',x->>'phone',x->>'phone_as_entered',coalesce(x->'details','{}'),state,why);
+ end loop;
+ update calling_uploads set (total_rows,accepted_rows,duplicate_rows,over_limit_rows,rejected_rows)=
+  (select count(*),count(*) filter(where status='accepted'),count(*) filter(where status='duplicate'),count(*) filter(where status='over_limit'),count(*) filter(where status='rejected') from calling_upload_rows where upload_id=u.id)
+  where id=u.id returning * into u;
+ insert into section_activity(section_id,kind,description,actor_id) values(c.section_id,'calling','Call list uploaded: '||u.accepted_rows||' parents from '||u.file_name,u.uploaded_by);
+ return jsonb_build_object('campaign_id',campaign,'upload_id',u.id,'inserted',u.accepted_rows,'duplicates',u.duplicate_rows,'over_limit',u.over_limit_rows);
 end $$;
 
 create or replace function public.calling_claim(p_delay_ms integer)
@@ -208,7 +264,7 @@ create or replace function public.calling_recover() returns void language sql se
  from calling_calls a where a.contact_id=t.id and a.status='queued' and a.ended_at is null and a.started_at<now()-interval '2 minutes' and t.call_status='queued';
 $$;
 do $$ declare f record; begin
- for f in select oid::regprocedure signature from pg_proc where pronamespace='public'::regnamespace and proname in ('calling_mutate','calling_claim','calling_delivery','calling_match','calling_finish','calling_recover') loop
+ for f in select oid::regprocedure signature from pg_proc where pronamespace='public'::regnamespace and proname in ('calling_mutate','calling_claim','calling_delivery','calling_match','calling_finish','calling_recover','calling_import') loop
   execute format('revoke all on function %s from public,anon,authenticated',f.signature);
   execute format('grant execute on function %s to service_role',f.signature);
  end loop;

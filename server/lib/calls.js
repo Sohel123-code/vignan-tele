@@ -1,0 +1,119 @@
+// Places parent calls through Exotel and stores what happened.
+import {randomBytes} from 'node:crypto';
+import {query,rpc} from './supabase.js';
+import {exotelReadiness,placeStreamCall,getExotelCall} from './exotel.js';
+import {createSarvam} from './sarvam.js';
+import {runVoiceSession} from './voice.js';
+import {extractionPrompt,parseExtraction} from './conversation.js';
+
+const fail=(status,message)=>Object.assign(new Error(message),{status});
+
+// The address Exotel can reach: PUBLIC_URL, or a running `ngrok http <port>` tunnel.
+export async function publicUrl(config){
+  if(config.publicUrl)return /^https:\/\//.test(config.publicUrl)?config.publicUrl.replace(/\/+$/,''):null;
+  try{
+    const {tunnels}=await (await fetch('http://127.0.0.1:4040/api/tunnels',{signal:AbortSignal.timeout(800)})).json();
+    return tunnels.find(t=>t.public_url.startsWith('https://')&&String(t.config?.addr).endsWith(':'+config.port))?.public_url||null;
+  }catch{return null;}
+}
+
+export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarvam(config.sarvamKey),place=placeStreamCall,status=getExotelCall,address=publicUrl,pollMs=5000,log=console.error}={}){
+  const sessions=new Map(),timers=new Set();
+
+  async function readiness(){
+    // No App Bazaar flow is used, so EXOTEL_APP_ID is not required.
+    const missing=exotelReadiness({...config.exotel,appId:'0'}).missing;
+    if(!config.sarvamKey)missing.push('SARVAM_API_KEY');
+    if(!await address(config))missing.push(`A public address for this server: run "ngrok http ${config.port}" or set PUBLIC_URL`);
+    return {ready:!missing.length,missing};
+  }
+  async function failAttempt(attemptId,contactId,message){
+    await query(db.from('calling_calls').update({status:'failed',ended_at:new Date().toISOString(),sync_error:message}).eq('id',attemptId));
+    await query(db.from('calling_contacts').update({call_status:'failed',last_error:message}).eq('id',contactId));
+  }
+  // calling_finish saves the call and its feedback in one transaction.
+  async function store(session,result){
+    const event=await query(db.from('calling_webhook_events').insert({event_id:'exotel:'+session.attemptId,payload:{}}).select().single());
+    await rpc(db,'calling_finish',{p_event:event.id,p_call:session.attemptId,p_result:{source:'sarvam',items:[],...result}});
+  }
+  async function complete(session,{transcript,parentSpoke}){
+    const durationSeconds=Math.round((Date.now()-session.answeredAt)/1000);
+    let extracted={};
+    if(parentSpoke){try{extracted=parseExtraction(await sarvam.think(extractionPrompt(transcript),{json:true}));}catch(e){log(e.message);}}
+    const {doNotCall,...fields}=extracted;
+    await store(session,{...fields,transcript,durationSeconds,status:doNotCall?'do_not_call':'completed',
+      summary:fields.summary||(parentSpoke?'Summary unavailable. See the transcript.':'The call was answered but the parent did not speak.')});
+  }
+  // Catches calls that never reach the voice stream: not answered, busy or failed.
+  function watch(token,session){
+    let checks=0;
+    const timer=setInterval(async()=>{
+      try{
+        if(session.answeredAt){clearInterval(timer);timers.delete(timer);return;}
+        const call=await status(config.exotel,session.sid);
+        if(!call.final&&++checks<120)return;
+        clearInterval(timer);timers.delete(timer);
+        if(session.answeredAt)return;
+        sessions.delete(token);
+        if(['no-answer','busy'].includes(call.status))await store(session,{status:'no_answer',summary:call.status==='busy'?'The number was busy.':'The parent did not answer.'});
+        else await failAttempt(session.attemptId,session.contactId,call.status==='completed'?'The call connected but the voice stream never reached this server. Check the public address and that Voicebot streaming is enabled in Exotel.':`Exotel reported the call as ${call.status}.`);
+      }catch(e){log(e.message);}
+    },pollMs);
+    timers.add(timer);
+  }
+  async function start(contactId){
+    const state=await readiness();
+    if(!state.ready)throw fail(503,'Calling setup is incomplete: '+state.missing.join('; '));
+    const contact=await query(db.from('calling_contacts').select('*,calling_upload_rows(student_name,details)').eq('id',contactId).maybeSingle());
+    if(!contact)throw fail(404,'Parent not found.');
+    if(await query(db.from('calling_suppressions').select('phone').eq('phone',contact.phone).maybeSingle()))throw fail(409,'This parent asked not to be called again.');
+    const busy='A call to this parent is already in progress.';
+    const attempt=await db.from('calling_calls').insert({contact_id:contact.id,status:'calling'}).select().single();
+    if(attempt.error)throw attempt.error.code==='23505'?fail(409,busy):attempt.error;
+    const marked=await db.from('calling_contacts').update({call_status:'calling',last_error:null}).eq('id',contact.id);
+    if(marked.error){await failAttempt(attempt.data.id,contact.id,busy);throw marked.error.code==='23505'?fail(409,busy):marked.error;}
+    const rows=contact.calling_upload_rows||[];
+    const token=randomBytes(24).toString('hex');
+    const session={attemptId:attempt.data.id,contactId:contact.id,details:{parent:contact.name,language:rows[0]?.details?.language,
+      students:[...new Set(rows.map(r=>r.student_name).filter(Boolean))].join(' and ')||'your child'}};
+    sessions.set(token,session);
+    try{
+      const base=(await address(config)).replace(/^https:/,'wss:');
+      const call=await place(config.exotel,{to:contact.phone,streamUrl:`${base}/voice/${token}?sample-rate=8000`,customField:session.attemptId});
+      session.sid=call.sid;
+    }catch(e){sessions.delete(token);await failAttempt(session.attemptId,contact.id,e.message);throw e;}
+    // outpero_call_id is the provider call ID column.
+    await query(db.from('calling_calls').update({outpero_call_id:session.sid}).eq('id',session.attemptId));
+    watch(token,session);
+    return {call_id:session.attemptId,status:'calling'};
+  }
+  function run(socket,token,session){
+    sessions.delete(token);session.answeredAt=Date.now();
+    runVoiceSession(socket,{sarvam,details:session.details,log,onEnd:result=>{complete(session,result).catch(async e=>{log('Saving the call failed: '+e.message);await failAttempt(session.attemptId,session.contactId,'The call ended but its feedback could not be saved.').catch(err=>log(err.message));});}});
+  }
+  // Only the call we just placed is accepted: by the random token in the address, or, if Exotel
+  // drops that, by the token or Exotel call ID in the first "start" message.
+  function connect(socket,token){
+    if(sessions.has(token))return run(socket,token,sessions.get(token));
+    const reject=()=>{log('Rejected a voice connection that matches no call in progress.');socket.close(1008,'Unknown call');};
+    const timer=setTimeout(reject,5000);
+    function first(data){
+      let event;try{event=JSON.parse(data);}catch{return;}
+      if(event.event!=='start')return;
+      clearTimeout(timer);socket.off('message',first);
+      const sent=event.start?.custom_parameters?.token;
+      const found=sessions.has(sent)?[sent,sessions.get(sent)]:[...sessions].find(([,s])=>s.sid&&s.sid===event.start?.call_sid);
+      if(!found)return reject();
+      run(socket,...found);
+      socket.emit('message',data);
+    }
+    socket.on('message',first);
+    socket.on('close',()=>clearTimeout(timer));
+  }
+  // Calls in progress are lost if the server stops.
+  async function recover(){
+    const open=await query(db.from('calling_calls').select('id,contact_id').is('ended_at',null));
+    for(const call of open)await failAttempt(call.id,call.contact_id,'The server restarted during this call.');
+  }
+  return {readiness,start,connect,recover,stop(){timers.forEach(clearInterval);}};
+}

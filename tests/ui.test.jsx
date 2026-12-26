@@ -20,7 +20,7 @@ const summary={totals:{students:0,branches:0,sections:0,faculty:0,campaigns:0,op
 async function goToBranches(user){await user.click((await screen.findAllByRole('button',{name:'View branches'}))[0]);}
 
 beforeEach(()=>{
-  vi.resetAllMocks();db.fetchDashboard.mockResolvedValue(summary);db.fetchCollegeHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFaculty.mockResolvedValue([]);db.fetchBranches.mockResolvedValue([]);db.fetchSections.mockResolvedValue([]);db.fetchStudents.mockResolvedValue([]);db.fetchSectionCampaigns.mockResolvedValue([]);db.fetchSectionHistory.mockResolvedValue({items:[],hasMore:false});db.fetchAttendance.mockResolvedValue([]);db.fetchFeedback.mockResolvedValue([]);localStorage.clear();window.location.hash='';window.scrollTo=vi.fn();
+  vi.resetAllMocks();db.fetchDashboard.mockResolvedValue(summary);db.fetchCollegeHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFaculty.mockResolvedValue([]);db.fetchBranches.mockResolvedValue([]);db.fetchSections.mockResolvedValue([]);db.fetchStudents.mockResolvedValue([]);db.fetchSectionCampaigns.mockResolvedValue([]);db.fetchSectionHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFeedback.mockResolvedValue([]);db.fetchCallFeedback.mockResolvedValue([]);localStorage.clear();window.location.hash='';window.scrollTo=vi.fn();
   auth.getSession.mockResolvedValue({data:{session:null}});
   auth.getUser.mockResolvedValue({data:{user:null}});
   auth.onAuthStateChange.mockReturnValue({data:{subscription:{unsubscribe:vi.fn()}}});
@@ -70,8 +70,8 @@ describe('college dashboard',()=>{
   await user.click(screen.getByRole('tab',{name:'Calling'}));
   expect(await screen.findByRole('heading',{name:'Calling'})).toBeTruthy();
   expect(screen.getByRole('tab',{name:'Calling'}).getAttribute('aria-selected')).toBe('true');
-  await user.click(screen.getByText('Prepare a student communication setup'));
-  await user.click(screen.getByRole('button',{name:'Feedback calling'}));
+  await user.click(screen.getByRole('tab',{name:'Feedback'}));
+  await user.click(screen.getByRole('button',{name:'Prepare communication'}));
   expect(screen.getByRole('heading',{name:'Add your students.'})).toBeTruthy();
  });
  it('adds faculty to Supabase and retains form values after a failed save',async()=>{
@@ -121,7 +121,8 @@ describe('college dashboard',()=>{
   await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Add section'}));
   expect(db.addSection).toHaveBeenCalledWith('b1','2nd Year','A');
   await user.click(await screen.findByRole('button',{name:'Open section A'}));
-  expect(await screen.findByRole('button',{name:/Mentoring & attendance/})).toBeTruthy();
+  await screen.findByRole('button',{name:/Feedback Record concerns/});
+  expect(screen.queryByRole('tab',{name:'Attendance'})).toBeNull();
   expect(screen.getByRole('button',{name:/Feedback Record concerns/})).toBeTruthy();
   expect(within(screen.getByRole('complementary',{name:'Section history'})).getByText('Section A created')).toBeTruthy();
   expect(db.fetchStudents).toHaveBeenCalledWith('s1');expect(db.fetchSectionHistory).toHaveBeenCalledWith('s1',0);
@@ -153,29 +154,10 @@ describe('college dashboard',()=>{
   await user.click(screen.getByRole('button',{name:'Load older activity'}));await screen.findByText('Older record');
   expect(screen.getByText('Latest record')).toBeTruthy();expect(db.fetchSectionHistory).toHaveBeenLastCalledWith('s1',1);
  });
- it('preserves unsaved attendance after a network failure and retries the same selected date',async()=>{
-  const user=userEvent.setup();db.fetchStudents.mockResolvedValue([student]);db.bulkMarkAttendance.mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValueOnce(null);
-  render(<SectionWorkspace section={section} branch={branch} year="2nd Year" onBack={vi.fn()}/>);
-  await screen.findByRole('button',{name:/Mentoring & attendance/});await user.click(screen.getByRole('tab',{name:'Attendance'}));
-  const select=await screen.findByLabelText('Attendance for Student One');const date=screen.getByLabelText('Attendance date').value;
-  await user.selectOptions(select,'absent');await user.click(screen.getByRole('button',{name:'Save attendance'}));
-  expect(await screen.findByText('Connection interrupted')).toBeTruthy();expect(screen.getByLabelText('Attendance for Student One').value).toBe('absent');
-  await user.click(screen.getByRole('button',{name:'Save attendance'}));
-  await screen.findByText('Attendance saved.');expect(db.bulkMarkAttendance).toHaveBeenLastCalledWith([{student_id:'student-1',date,status:'absent'}]);
- });
- it('blocks edits after a failed attendance load until the saved records are retrieved',async()=>{
-  const user=userEvent.setup();db.fetchStudents.mockResolvedValue([student]);
-  db.fetchAttendance.mockRejectedValueOnce(new Error('Attendance unavailable')).mockResolvedValueOnce([{student_id:'student-1',status:'present'}]);
-  render(<SectionWorkspace section={section} branch={branch} year="2nd Year" onBack={vi.fn()}/>);
-  await screen.findByRole('button',{name:/Mentoring & attendance/});await user.click(screen.getByRole('tab',{name:'Attendance'}));
-  expect(await screen.findByText('Attendance unavailable')).toBeTruthy();expect(screen.queryByLabelText('Attendance for Student One')).toBeNull();
-  await user.click(screen.getByRole('button',{name:'Retry loading'}));
-  expect((await screen.findByLabelText('Attendance for Student One')).value).toBe('present');
- });
  it('validates and saves an uploaded student list to its selected section',async()=>{
   const user=userEvent.setup();db.addStudents.mockResolvedValue(null);
   render(<SectionWorkspace section={section} branch={branch} year="2nd Year" onBack={vi.fn()}/>);
-  await screen.findByRole('button',{name:/Mentoring & attendance/});await user.click(screen.getByRole('tab',{name:'Students'}));
+  await screen.findByRole('button',{name:/Feedback Record concerns/});await user.click(screen.getByRole('tab',{name:'Students'}));
   await user.click(screen.getByRole('button',{name:'Upload students'}));
   await user.upload(screen.getByLabelText('Upload student file'),new File([sampleCSV],'students.csv',{type:'text/csv'}));
   expect(screen.getByRole('button',{name:'Save students to section'}).disabled).toBe(true);
@@ -184,12 +166,19 @@ describe('college dashboard',()=>{
   expect(db.addStudents).toHaveBeenCalledWith('s1',expect.arrayContaining([expect.objectContaining({student_id:'CSE001'})]));
   expect(await screen.findByText('Student list saved.')).toBeTruthy();
  });
+ it('shows parent call results in the feedback module',async()=>{
+  const user=userEvent.setup();db.fetchCallFeedback.mockResolvedValue([{id:'c1',summary:'Parent is happy with teaching.',sentiment:'positive',rating:4,answers:[],transcript:'Good classes.',created_at:'2026-11-04T05:00:00Z',calling_calls:{duration_seconds:40},calling_contacts:{name:'Ravi',phone:'+919876543210',calling_upload_rows:[{student_name:'Asha'}]}}]);
+  render(<SectionWorkspace section={section} branch={branch} year="2nd Year" onBack={vi.fn()}/>);
+  await screen.findByRole('button',{name:/Feedback Record concerns/});await user.click(screen.getByRole('tab',{name:'Feedback'}));
+  expect(await screen.findByText('Parent is happy with teaching.')).toBeTruthy();expect(screen.getByText('Asha')).toBeTruthy();expect(screen.getByText('4 / 5')).toBeTruthy();
+  expect(db.fetchCallFeedback).toHaveBeenCalledWith('s1');
+ });
  it('saves feedback and advances the concern through review to resolution',async()=>{
   const user=userEvent.setup();const feedback={id:'f1',feedback_type:'Transport',content:'Bus arrives late',status:'pending',created_at:'2026-11-04T05:00:00Z'};
   db.addFeedback.mockImplementation(async()=>{db.fetchFeedback.mockResolvedValue([feedback]);return feedback;});
   db.updateFeedbackStatus.mockImplementation(async(id,status)=>({...feedback,status}));
   render(<SectionWorkspace section={section} branch={branch} year="2nd Year" onBack={vi.fn()}/>);
-  await screen.findByRole('button',{name:/Mentoring & attendance/});await user.click(screen.getByRole('tab',{name:'Feedback'}));
+  await screen.findByRole('button',{name:/Feedback Record concerns/});await user.click(screen.getByRole('tab',{name:'Feedback'}));
   await user.click(screen.getByRole('button',{name:'Add feedback'}));await user.selectOptions(screen.getByLabelText('Topic'),'Transport');await user.type(screen.getByLabelText('Feedback'),'Bus arrives late');
   await user.click(screen.getByRole('button',{name:'Save feedback'}));
   expect(db.addFeedback).toHaveBeenCalledWith('s1','','Transport','Bus arrives late');await screen.findByText('Bus arrives late');
