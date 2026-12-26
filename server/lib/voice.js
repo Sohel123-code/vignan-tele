@@ -1,17 +1,20 @@
 // One live call: Exotel audio in -> Sarvam speech-to-text -> chat model -> text-to-speech -> Exotel.
 // Protocol: https://developer.exotel.com/docs/agentstream/websocket-protocol
-import {END,languageFor,systemPrompt} from './conversation.js';
+import {END,languageFor,languageQuestion,speechCode,systemPrompt} from './conversation.js';
 
 export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log=console.error}){
-  const language=languageFor(details.language);
-  const messages=[{role:'system',content:systemPrompt({...details,language})},{role:'user',content:'(The parent picks up the phone.)'}];
+  const ask=!details.language,language=languageFor(details.language);
+  // Fixed lines follow the language of the latest reply.
+  let lines=language;
+  const messages=[{role:'system',content:systemPrompt({...details,language,ask})},{role:'user',content:'(The parent picks up the phone.)'}];
   const transcript=[];
   let streamSid,sampleRate=8000,ears,generation=0,speaking=null,greeting=true,ending=false,done=false,silence,prompted=false,marks=0;
   const send=value=>{if(socket.readyState===1)socket.send(JSON.stringify(value));};
   function quiet(){clearTimeout(silence);silence=undefined;}
   function hangUp(){send({event:'stop',stream_sid:streamSid});socket.close();}
-  async function say(text,turn){
-    const audio=await sarvam.speak(text,language.code,sampleRate);
+  async function say(content,turn){
+    const parts=[content].flat(),text=parts.join(' ');
+    const audio=Buffer.concat(await Promise.all(parts.map(p=>sarvam.speak(p,speechCode(p,lines.code),sampleRate))));
     if(turn!==generation||done)return;
     // 100 ms chunks; the last one is padded to a whole 20 ms frame.
     const frame=sampleRate/50*2,chunk=frame*5,padded=Buffer.concat([audio,Buffer.alloc((frame-audio.length%frame)%frame)]);
@@ -26,7 +29,8 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
     try{text=await sarvam.think(messages);}catch(e){log(e.message);text='';}
     if(turn!==generation||done)return;
     const finished=text.includes(END);
-    text=text.replaceAll(END,'').trim()||(finished?language.bye:language.sorry);
+    text=text.replaceAll(END,'').trim()||(finished?lines.bye:lines.sorry);
+    const code=speechCode(text,lines.code);lines=languageFor(code==='te-IN'?'telugu':code==='hi-IN'?'hindi':'english');
     ending=finished;
     try{await say(text,turn);}catch(e){log(e.message);if(finished)hangUp();}
   }
@@ -43,7 +47,7 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
     silence=setTimeout(()=>{
       if(done)return;
       ending=prompted;prompted=true;
-      say(ending?language.bye:language.still,++generation).catch(e=>{log(e.message);hangUp();});
+      say(ending?lines.bye:lines.still,++generation).catch(e=>{log(e.message);hangUp();});
     },silenceMs);
   }
   function finish(){
@@ -59,7 +63,7 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
         onPartial:text=>{if(text.trim().length>2){quiet();interrupt();}},
         onFinal:heard,onError:e=>log(e.message),
       });
-      say(language.greeting(details.students),++generation).catch(e=>{log(e.message);hangUp();});
+      say(ask?languageQuestion:language.greeting,++generation).catch(e=>{log(e.message);hangUp();});
     }else if(event.event==='media'){ears?.send(event.media?.payload);}
     else if(event.event==='mark'&&event.mark?.name===speaking){
       speaking=null;greeting=false;

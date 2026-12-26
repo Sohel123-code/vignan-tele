@@ -32,7 +32,7 @@ export default function Calling({section,onSaved}){
   const [lists,setLists]=useState([]),[selected,setSelected]=useState(''),[list,setList]=useState(null);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
   const [file,setFile]=useState(null),input=useRef(null),pending=useRef(false);
-  const [setup,setSetup]=useState(null),[refresh,setRefresh]=useState(0);
+  const [setup,setSetup]=useState(null),[refresh,setRefresh]=useState(0),[language,setLanguage]=useState('');
   useEffect(()=>{let active=true;
     if(callingApiConfigured)callingRequest('/calling/config').then(value=>{if(active)setSetup(value);}).catch(()=>{});
     return()=>{active=false;};
@@ -57,7 +57,7 @@ export default function Calling({section,onSaved}){
   function call(row){
     if(!window.confirm(`Place a real phone call to ${row.parent_name} (parent of ${row.student_name}) on ${row.parent_phone}?`))return;
     run(async()=>{
-      try{await callingRequest('/calling/call',{method:'POST',body:{contact_id:row.contact_id}});setMessage(`Calling ${row.parent_name}. The feedback will appear in the Feedback tab after the call.`);}
+      try{await callingRequest('/calling/call',{method:'POST',body:{contact_id:row.contact_id,...(language&&{language})}});setMessage(`Calling ${row.parent_name}. The feedback will appear in the Feedback tab after the call.`);}
       finally{setList(await callingRequest(`/calling/lists/${selected}`));}
     });
   }
@@ -81,6 +81,7 @@ export default function Calling({section,onSaved}){
     {error&&<button className="btn-secondary" onClick={()=>setRetry(n=>n+1)}><RefreshCw size={15}/> Retry</button>}
     {loading?<Loading text="Loading students..."/>:!lists.length?!error&&<Empty title="No students uploaded"><p>Upload an Excel file to see the students here.</p></Empty>:<>
       <label className="call-list-picker">Uploaded file<select value={selected} onChange={e=>setSelected(e.target.value)}>{lists.map(l=><option key={l.id} value={l.id}>{l.file_name} · {l.total_rows} rows · {new Date(l.created_at).toLocaleString('en-IN')}</option>)}</select></label>
+      <label className="call-list-picker">Call language<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="">Ask the parent (English or Telugu)</option><option>English</option><option>Telugu</option><option>Hindi</option></select></label>
       {list?<StudentList key={list.id} list={list} onCall={call} canCall={Boolean(setup?.ready)&&!busy}/>:!error&&<Loading text="Loading students..."/>}
     </>}
     {setup&&!setup.ready&&<div className="call-controls"><p className="calling-caption">The Call buttons are disabled until this is set up:</p><ul className="calling-caption">{setup.missing?.map(item=><li key={item}>{item}</li>)}</ul><button className="btn-secondary" onClick={()=>setRetry(n=>n+1)}><RefreshCw size={15}/> Check again</button></div>}

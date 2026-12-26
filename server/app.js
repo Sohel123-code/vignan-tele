@@ -30,7 +30,10 @@ export function createApp({db,config,calls=createCallService(db,config)}){
     req.admin=data.user;next();
   });
   app.get('/api/calling/config',async(_req,res)=>res.json(await calls.readiness()));
-  app.post('/api/calling/call',express.json({limit:'2kb'}),async(req,res)=>res.status(202).json(await calls.start(uuid.parse(req.body?.contact_id))));
+  app.post('/api/calling/call',express.json({limit:'2kb'}),async(req,res)=>{
+    const {contact_id,language}=z.object({contact_id:uuid,language:z.enum(['English','Telugu','Hindi']).optional()}).parse(req.body);
+    res.status(202).json(await calls.start(contact_id,language));
+  });
   app.get('/api/calling/sample',(_req,res)=>res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').attachment('parent-call-list.xlsx').send(sampleWorkbook()));
   // Every uploaded Excel file, newest first.
   app.get('/api/calling/lists',async(req,res)=>{

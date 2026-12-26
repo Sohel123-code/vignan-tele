@@ -2,7 +2,7 @@
 
 Calls are placed by **Exotel**. **Sarvam AI** hears the parent, decides the reply and speaks it. On the section's **Calling** tab, click **Call** beside a student and confirm.
 
-The agent greets the parent, confirms they are the student's parent, asks if it is a good time, then collects feedback. The language follows the row's `language` column (English, Telugu or Hindi; English if empty). The summary, rating, answers and transcript appear in the section's **Feedback** tab.
+The agent greets the parent, asks whether to speak English or Telugu, asks for their name and their child's name, checks both against the records, asks if it is a good time, then collects feedback. A verified parent can ask about attendance, read from the `students` table. Choosing a **Call language** on the Calling tab (English, Telugu or Hindi) skips the language question; the sheet's `language` column is not used for calls. The agent switches if the parent speaks another of these. The summary, rating, answers and transcript appear in the section's **Feedback** tab.
 
 ## Settings
 

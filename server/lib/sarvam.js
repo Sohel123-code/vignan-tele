@@ -18,7 +18,7 @@ export function rawPcm(buffer){
 export function createSarvam(key){
   return {
     async speak(text,language,sampleRate){
-      const result=await post(key,'/text-to-speech',{text:text.slice(0,2500),language_code:language,model:'bulbul:v3',speaker:'priya',speech_sample_rate:sampleRate,output_audio_codec:'linear16'});
+      const result=await post(key,'/text-to-speech',{text:text.slice(0,2500),language_code:language,model:'bulbul:v3',speaker:'priya',pace:language==='te-IN'?1.15:1,speech_sample_rate:sampleRate,output_audio_codec:'linear16'});
       return Buffer.concat(result.audios.map(a=>rawPcm(Buffer.from(a,'base64'))));
     },
     async think(messages,{json=false}={}){

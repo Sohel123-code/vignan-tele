@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 import {runVoiceSession} from '../server/lib/voice.js';
-import {parseExtraction,END} from '../server/lib/conversation.js';
+import {parseExtraction,speechCode,languageFor,languageQuestion,END} from '../server/lib/conversation.js';
 import {rawPcm} from '../server/lib/sarvam.js';
 import {placeStreamCall} from '../server/lib/exotel.js';
 import {createCallService} from '../server/lib/calls.js';
 
-function session(replies){
+function session(replies,language='English'){
  const socket=new EventEmitter(),sent=[];let ears,result;socket.readyState=1;
  socket.send=data=>sent.push(JSON.parse(data));socket.close=()=>{socket.readyState=3;socket.emit('close');};
  const sarvam={speak:async()=>Buffer.alloc(3300),think:async()=>replies.shift(),listen:(_rate,handlers)=>{ears=handlers;return {send(){},close(){}};}};
- runVoiceSession(socket,{sarvam,details:{students:'Asha',parent:'Ravi',language:'English'},onEnd:r=>{result=r;},log:()=>{}});
+ runVoiceSession(socket,{sarvam,details:{students:'Asha',parent:'Ravi',language},onEnd:r=>{result=r;},log:()=>{}});
  const emit=event=>socket.emit('message',JSON.stringify(event));
  const played=()=>emit({event:'mark',mark:sent.filter(e=>e.event==='mark').at(-1).mark});
  emit({event:'start',stream_sid:'s',start:{media_format:{sample_rate:'8000'}}});
@@ -27,7 +27,7 @@ test('the agent greets by student name, replies, and hangs up after its goodbye 
  assert.ok(!call.sent.some(e=>e.event==='stop'));call.played();
  assert.ok(call.sent.some(e=>e.event==='stop'));
  assert.equal(call.result().answered,true);assert.equal(call.result().parentSpoke,true);
- assert.match(call.result().transcript,/parent of Asha\?\nParent: Yes, I am\. No complaints\.\nAgent: Thank you, goodbye\./);
+ assert.match(call.result().transcript,/your child's name\?\nParent: Yes, I am\. No complaints\.\nAgent: Thank you, goodbye\./);
  assert.doesNotMatch(call.result().transcript,/END/);
 });
 test('the parent can talk over a later reply',async()=>{
@@ -46,11 +46,11 @@ test('call results are validated, WAV headers removed, and Exotel receives the s
 });
 
 function fakeDb(writes){
- const contact={id:'p1',name:'Ravi',phone:'+919876543210',calling_upload_rows:[{student_name:'Asha',details:{}}]};
- return {from(table){let op='select';const chain={select:()=>chain,eq:()=>chain,is:()=>chain,
+ const contact={id:'p1',name:'Ravi',phone:'+919876543210',calling_campaigns:{section_id:'s1'},calling_upload_rows:[{student_id:'S1',student_name:'Asha',details:{attendance:'40'}}]};
+ return {from(table){let op='select';const chain={select:()=>chain,eq:()=>chain,is:()=>chain,in:()=>chain,
    insert(row){op='insert';writes.push([table,row]);return chain;},update(row){op='update';writes.push([table,row]);return chain;},
    single:async()=>({data:{id:'a1'}}),maybeSingle:async()=>({data:table==='calling_contacts'?contact:null}),
-   then(resolve){resolve({data:op==='select'?[]:null});}};return chain;},rpc:async()=>({data:null})};
+   then(resolve){resolve({data:op!=='select'?null:table==='students'?[{student_id:'S1',attendance:88}]:[]});}};return chain;},rpc:async()=>({data:null})};
 }
 async function service(callStatus){
  const writes=[];let streamUrl;
@@ -77,4 +77,30 @@ test('a voice stream is matched even when Exotel drops the address token, and st
 test('a finished call that never streamed is marked failed instead of staying on calling',async()=>{
  const {calls,writes}=await service('completed');await wait(60);calls.stop();
  assert.ok(writes.some(([table,row])=>table==='calling_contacts'&&row.call_status==='failed'&&/voice stream never reached/.test(row.last_error)));
+});
+
+test('the agent gets current attendance, keeps it private until names match, and speaks the reply language',async()=>{
+ let seen;const spoken=[];
+ const calls=createCallService(fakeDb([]),{sarvamKey:'k',exotel:{sid:'x',apiKey:'k',apiToken:'t',subdomain:'api.exotel.com',callerId:'0404',timeLimit:300},port:4000},{
+  sarvam:{speak:async(text,code)=>{spoken.push([text,code]);return Buffer.alloc(320);},think:async messages=>{seen=messages;return 'మీ పేరు చెప్పండి';},listen:(_r,h)=>({send(){h.onFinal('Ravi');},close(){}})},
+  address:async()=>'https://example.test',place:async(_c,options)=>{seen=options.streamUrl;return {sid:'sid1'};},status:async()=>({status:'in-progress',final:false}),pollMs:1000,log:()=>{}});
+ await calls.start('p1','Telugu');
+ const socket=new EventEmitter();socket.readyState=1;socket.send=()=>{};socket.close=()=>{};
+ calls.connect(socket,new URL(seen).pathname.split('/')[2]);
+ socket.emit('message',JSON.stringify({event:'start',stream_sid:'s',start:{}}));await wait(5);
+ socket.emit('message',JSON.stringify({event:'media',media:{payload:''}}));await wait(5);
+ assert.match(seen[0].content,/Asha: attendance 88%/);assert.match(seen[0].content,/only after both names have matched/);
+ assert.equal(spoken[0][1],'te-IN');assert.doesNotMatch(spoken[0][0],/Asha|Ravi/);
+ assert.equal(spoken.at(-1)[1],'te-IN');assert.equal(speechCode('Your attendance is 88 percent.','te-IN'),'en-IN');
+ socket.emit('message',JSON.stringify({event:'stop'}));calls.stop();
+});
+
+test('every greeting says the full college name',()=>{
+ for(const [language,name] of [['English',"Vignan's Institute of Information Technology"],['Telugu','విజ్ఞాన్స్ ఇన్స్టిట్యూట్ ఆఫ్ ఇన్ఫర్మేషన్ టెక్నాలజీ'],['Hindi','विज्ञान्स इंस्टीट्यूट ऑफ इन्फॉर्मेशन टेक्नोलॉजी']])assert.ok(languageFor(language).greeting.includes(name),language);
+});
+
+test('with no language chosen the agent asks English or Telugu, naming the college',async()=>{
+ const call=session([],null);await wait(5);
+ assert.match(languageQuestion[0],/Vignan's Institute of Information Technology.*English or Telugu/);
+ call.emit({event:'stop'});assert.ok(call.result().transcript.includes(languageQuestion.join(' ')));
 });
