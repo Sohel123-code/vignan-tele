@@ -14,7 +14,7 @@ export function readExotelConfig(env=process.env){
     callerId:value('EXOTEL_CALLER_ID'),
     appId:value('EXOTEL_APP_ID'),
     statusCallback:value('EXOTEL_STATUS_CALLBACK_URL'),
-    timeLimit:Number(value('EXOTEL_TIME_LIMIT_SECONDS')||300),
+    timeLimit:Number(value('EXOTEL_TIME_LIMIT_SECONDS')||600),
   };
 }
 

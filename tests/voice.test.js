@@ -4,7 +4,8 @@ import {EventEmitter} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
 import {runVoiceSession} from '../server/lib/voice.js';
 import {parseExtraction,speechCode,languageFor,languageQuestion,END} from '../server/lib/conversation.js';
-import {rawPcm} from '../server/lib/sarvam.js';
+import {rawPcm,createSarvam} from '../server/lib/sarvam.js';
+import {readConfig} from '../server/lib/config.js';
 import {placeStreamCall} from '../server/lib/exotel.js';
 import {createCallService} from '../server/lib/calls.js';
 
@@ -33,6 +34,13 @@ test('the agent greets by student name, replies, and hangs up after its goodbye 
 test('the parent can talk over a later reply',async()=>{
  const call=session(['How is the teaching?']);await wait(5);call.played();call.hear('Yes.');await wait(5);
  call.partial('Actually the bus');assert.ok(call.sent.some(e=>e.event==='clear'));call.emit({event:'stop'});
+});
+test('a question never ends the call, and a finished call closes with a thank-you',async()=>{
+ const call=session([`Anything else? ${END}`,END]);await wait(5);call.played();
+ call.hear('No.');await wait(5);call.played();assert.ok(!call.sent.some(e=>e.event==='stop'));
+ call.hear('Nothing.');await wait(5);assert.ok(!call.sent.some(e=>e.event==='stop'),'waits for the thank-you to play');
+ call.played();assert.ok(call.sent.some(e=>e.event==='stop'));
+ assert.match(call.result().transcript,/Agent: Thank you for speaking with us\. Have a good day\.$/);
 });
 test('call results are validated, WAV headers removed, and Exotel receives the stream address',async()=>{
  const r=parseExtraction('```json\n{"summary":"ok","sentiment":"great","rating":9,"answers":[{"question":"Bus","answer":"late"},{}],"do_not_call":true}\n```');
@@ -103,4 +111,17 @@ test('with no language chosen the agent asks English or Telugu, naming the colle
  const call=session([],null);await wait(5);
  assert.match(languageQuestion[0],/Vignan's Institute of Information Technology.*English or Telugu/);
  call.emit({event:'stop'});assert.ok(call.result().transcript.includes(languageQuestion.join(' ')));
+});
+
+test('an exhausted Sarvam key hands over to the next, for replies and for listening',async()=>{
+ assert.deepEqual(readConfig({SARVAM_API_KEY_3:'c',SARVAM_API_KEY:'a',SARVAM_API_KEY_2:'b'}).sarvamKeys,['a','b','c']);
+ const used=[],sockets=[];
+ const sarvam=createSarvam(['a','b'],{log:()=>{},
+  fetcher:async(_url,init)=>{const key=init.headers['api-subscription-key'];used.push(key);return key==='a'?new Response('{"error":{"message":"No credits available."}}',{status:402}):new Response('{"choices":[{"message":{"content":"ok"}}]}');},
+  Socket:class extends EventEmitter{constructor(_url,{headers}){super();this.key=headers['api-subscription-key'];sockets.push(this);}close(){}}});
+ assert.equal(await sarvam.think([]),'ok');assert.equal(await sarvam.think([]),'ok');assert.deepEqual(used,['a','b','b']);
+ const errors=[],speech=createSarvam(['a','b'],{log:()=>{},Socket:class extends EventEmitter{constructor(_url,{headers}){super();this.key=headers['api-subscription-key'];sockets.push(this);}close(){}}});
+ const ears=speech.listen(8000,{onPartial(){},onFinal(){},onError:e=>errors.push(e)});
+ sockets.at(-1).emit('close',1003);assert.equal(sockets.at(-1).key,'b');
+ sockets.at(-1).emit('close',1003);assert.equal(sockets.length,2,'stops after trying every key');assert.equal(errors.length,0);ears.close();
 });

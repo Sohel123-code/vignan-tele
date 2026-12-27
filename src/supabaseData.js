@@ -57,12 +57,6 @@ export function saveSectionCampaign(sectionId,campaign) {
 export function fetchDashboard(days=30) {
   return result(client().rpc('college_dashboard',{period_days:days}));
 }
-export async function fetchCollegeHistory(page=0) {
-  const data=await result(client().from('section_activity')
-    .select('*, sections(id,name,year,branch_id,branches(id,name,code))')
-    .order('created_at',{ascending:false}).order('id',{ascending:false}).range(page*20,page*20+20));
-  return {items:data.slice(0,20),hasMore:data.length>20};
-}
 export function fetchFaculty() {
   return all(()=>client().from('faculty').select('*, branches(code,name)').order('name').order('id'));
 }

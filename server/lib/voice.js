@@ -2,16 +2,16 @@
 // Protocol: https://developer.exotel.com/docs/agentstream/websocket-protocol
 import {END,languageFor,languageQuestion,speechCode,systemPrompt} from './conversation.js';
 
-export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log=console.error}){
+export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=15000,log=console.error}){
   const ask=!details.language,language=languageFor(details.language);
   // Fixed lines follow the language of the latest reply.
   let lines=language;
   const messages=[{role:'system',content:systemPrompt({...details,language,ask})},{role:'user',content:'(The parent picks up the phone.)'}];
   const transcript=[];
-  let streamSid,sampleRate=8000,ears,generation=0,speaking=null,greeting=true,ending=false,done=false,silence,prompted=false,marks=0;
+  let streamSid,sampleRate=8000,ears,generation=0,speaking=null,greeting=true,ending=false,done=false,silence,prompts=0,marks=0,reason;
   const send=value=>{if(socket.readyState===1)socket.send(JSON.stringify(value));};
   function quiet(){clearTimeout(silence);silence=undefined;}
-  function hangUp(){send({event:'stop',stream_sid:streamSid});socket.close();}
+  function hangUp(why){reason=why;send({event:'stop',stream_sid:streamSid});socket.close();}
   async function say(content,turn){
     const parts=[content].flat(),text=parts.join(' ');
     const audio=Buffer.concat(await Promise.all(parts.map(p=>sarvam.speak(p,speechCode(p,lines.code),sampleRate))));
@@ -28,17 +28,21 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
     let text;
     try{text=await sarvam.think(messages);}catch(e){log(e.message);text='';}
     if(turn!==generation||done)return;
-    const finished=text.includes(END);
-    text=text.replaceAll(END,'').trim()||(finished?lines.bye:lines.sorry);
+    const marked=text.includes(END);
+    text=text.replaceAll(END,'').trim();
+    // A reply that still asks something is not the end: wait for the answer.
+    const finished=marked&&!/[?？]\W*$/.test(text);
+    if(!finished)text||=lines.sorry;
     const code=speechCode(text,lines.code);lines=languageFor(code==='te-IN'?'telugu':code==='hi-IN'?'hindi':'english');
     ending=finished;
-    try{await say(text,turn);}catch(e){log(e.message);if(finished)hangUp();}
+    // Every finished call closes with a thank-you, added if the reply has none.
+    try{await say(finished&&!/thank|ధన్యవాద|धन्यवाद/i.test(text)?[text,lines.bye].filter(Boolean):text,turn);}catch(e){log(e.message);if(finished)hangUp('speech failed');}
   }
   // The parent talking over the agent stops playback. The greeting always plays in full.
   function interrupt(){if(speaking&&!greeting&&!ending){send({event:'clear',stream_sid:streamSid});speaking=null;}}
   function heard(text){
     if(done||ending)return;
-    quiet();prompted=false;interrupt();
+    quiet();prompts=0;interrupt();
     messages.push({role:'user',content:text});transcript.push(`Parent: ${text}`);
     void reply();
   }
@@ -46,12 +50,14 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
     quiet();
     silence=setTimeout(()=>{
       if(done)return;
-      ending=prompted;prompted=true;
-      say(ending?lines.bye:lines.still,++generation).catch(e=>{log(e.message);hangUp();});
+      // Ask twice whether the parent is there before closing.
+      ending=++prompts>2;
+      say(ending?lines.bye:lines.still,++generation).catch(e=>{log(e.message);hangUp('speech failed');});
     },silenceMs);
   }
   function finish(){
     if(done)return;done=true;quiet();ears?.close();
+    log(`Call ended: ${reason||'closed by the parent, Exotel or the network'}.`);
     onEnd({answered:Boolean(streamSid),transcript:transcript.join('\n'),parentSpoke:transcript.some(l=>l.startsWith('Parent:'))});
   }
   socket.on('message',data=>{
@@ -63,11 +69,11 @@ export function runVoiceSession(socket,{sarvam,details,onEnd,silenceMs=12000,log
         onPartial:text=>{if(text.trim().length>2){quiet();interrupt();}},
         onFinal:heard,onError:e=>log(e.message),
       });
-      say(ask?languageQuestion:language.greeting,++generation).catch(e=>{log(e.message);hangUp();});
+      say(ask?languageQuestion:language.greeting,++generation).catch(e=>{log(e.message);hangUp('speech failed');});
     }else if(event.event==='media'){ears?.send(event.media?.payload);}
     else if(event.event==='mark'&&event.mark?.name===speaking){
       speaking=null;greeting=false;
-      if(ending)hangUp();else waitForParent();
+      if(ending)hangUp(prompts>2?'no answer from the parent':'conversation completed');else waitForParent();
     }else if(event.event==='stop'){finish();}
   });
   socket.on('close',finish);

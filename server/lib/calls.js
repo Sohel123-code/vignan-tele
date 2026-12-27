@@ -17,7 +17,7 @@ export async function publicUrl(config){
   }catch{return null;}
 }
 
-export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarvam(config.sarvamKey),place=placeStreamCall,status=getExotelCall,address=publicUrl,pollMs=5000,log=console.error}={}){
+export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarvam(config.sarvamKeys||config.sarvamKey),place=placeStreamCall,status=getExotelCall,address=publicUrl,pollMs=5000,log=console.error}={}){
   const sessions=new Map(),timers=new Set();
 
   async function readiness(){

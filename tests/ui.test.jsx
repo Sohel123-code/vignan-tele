@@ -20,7 +20,7 @@ const summary={totals:{students:0,branches:0,sections:0,faculty:0,campaigns:0,op
 async function goToBranches(user){await user.click((await screen.findAllByRole('button',{name:'View branches'}))[0]);}
 
 beforeEach(()=>{
-  vi.resetAllMocks();db.fetchDashboard.mockResolvedValue(summary);db.fetchCollegeHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFaculty.mockResolvedValue([]);db.fetchBranches.mockResolvedValue([]);db.fetchSections.mockResolvedValue([]);db.fetchStudents.mockResolvedValue([]);db.fetchSectionCampaigns.mockResolvedValue([]);db.fetchSectionHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFeedback.mockResolvedValue([]);db.fetchCallFeedback.mockResolvedValue([]);localStorage.clear();window.location.hash='';window.scrollTo=vi.fn();
+  vi.resetAllMocks();db.fetchDashboard.mockResolvedValue(summary);db.fetchFaculty.mockResolvedValue([]);db.fetchBranches.mockResolvedValue([]);db.fetchSections.mockResolvedValue([]);db.fetchStudents.mockResolvedValue([]);db.fetchSectionCampaigns.mockResolvedValue([]);db.fetchSectionHistory.mockResolvedValue({items:[],hasMore:false});db.fetchFeedback.mockResolvedValue([]);db.fetchCallFeedback.mockResolvedValue([]);localStorage.clear();window.location.hash='';window.scrollTo=vi.fn();
   auth.getSession.mockResolvedValue({data:{session:null}});
   auth.getUser.mockResolvedValue({data:{user:null}});
   auth.onAuthStateChange.mockReturnValue({data:{subscription:{unsubscribe:vi.fn()}}});
@@ -33,40 +33,25 @@ const section={id:'s1',name:'A',branch_id:'b1',year:'2nd Year'};
 const student={id:'student-1',student_id:'CSE001',student_name:'Student One',parent_name:'Parent One',phone:'9000000000',attendance:92,marks:80,language:'English',feedback_topic:'Class'};
 const admin={id:'admin-1',email:'admin@example.com'};
 describe('college dashboard',()=>{
- it('shows aggregate charts, changes the chart period, and opens paginated college history',async()=>{
+ it('shows aggregate charts, changes the chart period, and shows no student card or college history',async()=>{
   const user=userEvent.setup();
   db.fetchDashboard.mockResolvedValue({...summary,totals:{...summary.totals,students:120,branches:1},branches:[{...branch,students:120,sections:3,faculty:8}],activity:[{date:'2026-11-05',count:2},{date:'2026-11-06',count:4}]});
-  db.fetchCollegeHistory.mockResolvedValueOnce({items:[{id:'a1',kind:'feedback',description:'Latest concern reviewed',created_at:'2026-11-06T05:00:00Z',sections:{...section,branches:branch}}],hasMore:true}).mockResolvedValueOnce({items:[{id:'a2',kind:'section',description:'Older section created',created_at:'2026-11-05T05:00:00Z'}],hasMore:false});
   render(<Workspace user={admin} onSignOut={vi.fn()}/>);
   expect(await screen.findByRole('img',{name:'6 saved activities during the selected period'})).toBeTruthy();
   expect(screen.getByRole('button',{name:/Open CSE: 120 students, 3 sections, 8 faculty/})).toBeTruthy();
   expect(screen.getByText('Open a section to manage calls.')).toBeTruthy();
   await user.selectOptions(screen.getByLabelText('Chart period'),'7');await waitFor(()=>expect(db.fetchDashboard).toHaveBeenLastCalledWith(7));
-  await screen.findByText('Latest concern reviewed');await user.click(screen.getByRole('button',{name:'Load older history'}));
-  await screen.findByText('Older section created');expect(db.fetchCollegeHistory).toHaveBeenLastCalledWith(1);
-  await user.click(screen.getByRole('button',{name:'CSE / 2nd Year / Section A'}));
-  expect(await screen.findByRole('heading',{name:'Section A'})).toBeTruthy();
-  expect(db.fetchStudents).toHaveBeenCalledWith('s1');
+  expect(screen.queryByText('College history')).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Students/})).toBeNull();
  });
  it('opens the section directly and keeps modules and saved setups inside its page',async()=>{
   const user=userEvent.setup();db.fetchBranches.mockResolvedValue([branch]);db.fetchSections.mockResolvedValue([section]);
   db.fetchSectionCampaigns.mockResolvedValue([{id:'c1',name:'Uploaded feedback list',student_count:2,created_at:'2026-11-06T05:00:00Z',details:{}}]);
   render(<Workspace user={admin} onSignOut={vi.fn()}/>);
-  await user.click(screen.getByRole('button',{name:'Open navigation'}));
-  const dialog=screen.getByRole('dialog');expect(within(dialog).queryByRole('button',{name:'Add branch'})).toBeNull();
-  await user.click(within(dialog).getByRole('button',{name:'Branches'}));
-  await user.selectOptions(screen.getByLabelText('Navigation branch'),'b1');
-  expect(screen.queryByLabelText('Navigation section')).toBeNull();
-  await user.selectOptions(screen.getByLabelText('Navigation year'),'2nd Year');
-  await waitFor(()=>expect(screen.getByLabelText('Navigation section').disabled).toBe(false));
-  await user.selectOptions(screen.getByLabelText('Navigation section'),'s1');
-  expect(screen.queryByRole('dialog')).toBeNull();
+  await goToBranches(user);await user.click(await screen.findByRole('button',{name:/View years & sections/}));
+  await user.click(screen.getByRole('button',{name:'2nd Year'}));await user.click(await screen.findByRole('button',{name:'Open section A'}));
   expect(await screen.findByRole('heading',{name:'Section A'})).toBeTruthy();
   expect(await screen.findByRole('button',{name:/Uploaded feedback list/})).toBeTruthy();
-  await user.click(screen.getByRole('button',{name:'Open navigation'}));
-  expect(within(screen.getByRole('dialog')).queryByRole('button',{name:'Calling'})).toBeNull();
-  expect(within(screen.getByRole('dialog')).queryByText('SECTION MODULES')).toBeNull();
-  await user.keyboard('{Escape}');
   await user.click(screen.getByRole('tab',{name:'Calling'}));
   expect(await screen.findByRole('heading',{name:'Calling'})).toBeTruthy();
   expect(screen.getByRole('tab',{name:'Calling'}).getAttribute('aria-selected')).toBe('true');
@@ -78,7 +63,7 @@ describe('college dashboard',()=>{
   const user=userEvent.setup();db.fetchBranches.mockResolvedValue([branch]);
   db.addFaculty.mockRejectedValueOnce(new Error('This entry already exists.')).mockResolvedValueOnce({id:'f1',name:'Anita Rao',email:'anita@college.edu',branch_id:'b1',designation:'Professor',branches:branch});
   render(<Workspace user={admin} onSignOut={vi.fn()}/>);
-  await user.click(screen.getByRole('button',{name:'Open navigation'}));await user.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Faculty'}));
+  await user.click(await screen.findByRole('button',{name:/Faculty/}));
   await screen.findByText('No faculty added yet');await user.click(screen.getByRole('button',{name:'Add faculty'}));
   const form=within(screen.getByRole('dialog',{name:'Add faculty'}));
   await user.type(form.getByLabelText('Full name'),'Anita Rao');await user.type(form.getByLabelText('Email address'),'anita@college.edu');await user.selectOptions(form.getByLabelText('Branch'),'b1');await user.type(form.getByLabelText('Designation'),'Professor');
@@ -89,19 +74,19 @@ describe('college dashboard',()=>{
   cleanup();db.fetchFaculty.mockResolvedValue([{id:'f1',name:'Anita Rao',email:'anita@college.edu',branch_id:'b1',designation:'Professor',branches:branch}]);
   render(<Faculty branches={[branch]} onBranches={vi.fn()}/>);expect(await screen.findByText('Anita Rao')).toBeTruthy();
  });
- it('keeps navigation hidden, traps focus when open, and restores the menu button on Escape',async()=>{
-  const user=userEvent.setup();render(<Workspace user={admin} onSignOut={vi.fn()}/>);
-  await goToBranches(user);await screen.findByText('Add your first branch');
-  expect(screen.queryByRole('navigation',{name:'Admin navigation'})).toBeNull();
-  const menu=screen.getByRole('button',{name:'Open navigation'});
-  await user.click(menu);
-  const dialog=screen.getByRole('dialog',{name:'Navigation'});
-  expect(within(dialog).getByRole('navigation',{name:'Admin navigation'})).toBeTruthy();
-  within(dialog).getByRole('button',{name:'Sign out'}).focus();
-  expect(document.activeElement).toBe(within(dialog).getByRole('button',{name:'Sign out'}));
-  await user.tab();expect(document.activeElement).toBe(within(dialog).getByRole('button',{name:'Close dialog'}));
-  await user.keyboard('{Escape}');
-  expect(screen.queryByRole('dialog')).toBeNull();expect(document.activeElement).toBe(menu);
+ it('has no drawer, and offers a way back from every page below the dashboard',async()=>{
+  const user=userEvent.setup();db.fetchBranches.mockResolvedValue([branch]);db.fetchSections.mockResolvedValue([section]);
+  const signOut=vi.fn().mockResolvedValue();render(<Workspace user={admin} onSignOut={signOut}/>);
+  expect(screen.queryByRole('button',{name:'Open navigation'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Back to/})).toBeNull();
+  expect(screen.getByRole('link',{name:'College homepage'}).getAttribute('href')).toBe('/');
+  await goToBranches(user);await user.click(await screen.findByRole('button',{name:/View years & sections/}));
+  await user.click(screen.getByRole('button',{name:'2nd Year'}));await user.click(await screen.findByRole('button',{name:'Open section A'}));
+  await user.click(screen.getByRole('button',{name:'Back to sections'}));
+  await user.click(screen.getByRole('button',{name:'Back to branches'}));
+  await user.click(screen.getByRole('button',{name:'Back to dashboard'}));
+  expect(screen.getByRole('heading',{name:'College dashboard'})).toBeTruthy();
+  await user.click(screen.getByRole('button',{name:'Sign out'}));expect(signOut).toHaveBeenCalled();
  });
  it('adds a branch and a year-scoped section, then opens modules with history alongside',async()=>{
   const user=userEvent.setup();db.addBranch.mockResolvedValue(branch);db.addSection.mockResolvedValue(section);
