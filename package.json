@@ -3,41 +3,28 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "server": "node server/index.js",
-    "server:dev": "node --watch server/index.js",
-    "calling:check": "node server/check.js",
-    "exotel:check": "node server/exotel-check.js",
-    "exotel:call": "node server/exotel-call.js",
-    "test:calling-ui": "vitest run --environment jsdom --testTimeout=30000 tests/calling.test.jsx",
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "dev": "npm run dev -w frontend",
+    "build": "npm run build -w frontend",
+    "preview": "npm run preview -w frontend",
+    "server": "npm run start -w backend",
+    "server:dev": "npm run dev -w backend",
+    "calling:check": "node backend/check.js",
+    "exotel:check": "node backend/exotel-check.js",
+    "exotel:call": "node backend/exotel-call.js",
     "test": "node --test tests/*.test.js",
-    "test:ui": "vitest run --environment jsdom --testTimeout=30000 tests/ui.test.jsx"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.118.0",
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.9",
-    "express": "^5.3.0",
-    "jose": "^6.3.1",
-    "lucide-react": "^0.468.0",
-    "multer": "^2.5.0",
-    "papaparse": "^5.5.3",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "read-excel-file": "^6.0.1",
-    "ws": "^8.23.4",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "zod": "^4.6.7"
+    "test:ui": "vitest run --environment jsdom --testTimeout=30000 tests/ui.test.jsx",
+    "test:calling-ui": "vitest run --environment jsdom --testTimeout=30000 tests/calling.test.jsx"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.15",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
     "jsdom": "^29.1.1",
-    "vite": "^7.2.2",
     "vitest": "^5.0.5"
   }
 }

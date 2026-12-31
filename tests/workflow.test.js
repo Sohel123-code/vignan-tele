@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {newDraft, canAdvance, buildCampaign, loadCampaigns, campaignKey, validateStudents} from '../src/workflow.js';
-import {parseCSV,validateRows,sampleCSV} from '../src/data.js';
-import {isAdmin} from '../src/auth.js';
+import {newDraft, canAdvance, buildCampaign, loadCampaigns, campaignKey, validateStudents} from '../frontend/src/workflow.js';
+import {parseCSV,validateRows,sampleCSV} from '../frontend/src/data.js';
+import {isAdmin} from '../frontend/src/auth.js';
 
 function completeDraft(){return {...newDraft(),department:'CSE',year:'2nd year',section:'A',type:'Attendance / mentoring',students:validateRows(parseCSV(sampleCSV)),confirmed:true,questions:['How can we support your child?'],name:'CSE attendance'};}
 test('wizard cannot advance without each selection',()=>{

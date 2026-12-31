@@ -5,17 +5,17 @@ import userEvent from '@testing-library/user-event';
 import {readFileSync} from 'node:fs';
 
 const auth=vi.hoisted(()=>({getSession:vi.fn(),getUser:vi.fn(),onAuthStateChange:vi.fn(),signOut:vi.fn(),signInWithPassword:vi.fn()}));
-vi.mock('../src/auth',()=>({supabase:{auth},isAdmin:user=>user?.app_metadata?.role==='admin'}));
-import AdminPortal,{Login} from '../src/admin/AdminPortal';
-import CampaignWizard from '../src/admin/Wizard';
-import Workspace from '../src/admin/Workspace';
-import SectionWorkspace,{CampaignDetail,SectionHistory} from '../src/admin/SectionWorkspace';
-import * as db from '../src/supabaseData';
-vi.mock('../src/supabaseData');
-import {newDraft,buildCampaign} from '../src/workflow';
-import {sampleCSV} from '../src/data';
-import Faculty from '../src/admin/Faculty';
-import {DashboardMotion,AnimatedNumber,AnimatedBar} from '../src/admin/DashboardMotion';
+vi.mock('../frontend/src/auth',()=>({supabase:{auth},isAdmin:user=>user?.app_metadata?.role==='admin'}));
+import AdminPortal,{Login} from '../frontend/src/admin/AdminPortal';
+import CampaignWizard from '../frontend/src/admin/Wizard';
+import Workspace from '../frontend/src/admin/Workspace';
+import SectionWorkspace,{CampaignDetail,SectionHistory} from '../frontend/src/admin/SectionWorkspace';
+import * as db from '../frontend/src/supabaseData';
+vi.mock('../frontend/src/supabaseData');
+import {newDraft,buildCampaign} from '../frontend/src/workflow';
+import {sampleCSV} from '../frontend/src/data';
+import Faculty from '../frontend/src/admin/Faculty';
+import {DashboardMotion,AnimatedNumber,AnimatedBar} from '../frontend/src/admin/DashboardMotion';
 const summary={totals:{students:0,branches:0,sections:0,faculty:0,campaigns:0,openFeedback:0},attendance:{present:0,absent:0,late:0},feedback:{pending:0,reviewed:0,resolved:0},campaigns:{mentoring:0,feedback:0},branches:[],activity:[{date:'2026-11-06',count:0}],period:{days:30}};
 async function goToBranches(user){await user.click((await screen.findAllByRole('button',{name:'View branches'}))[0]);}
 

@@ -8,7 +8,7 @@ import {saveStudents} from './lib/students.js';
 import {listStudents,contactForStudent,contactsForSection,listQuestions,addQuestion,updateQuestion,deleteQuestion} from './lib/roster.js';
 import {createCallService} from './lib/calls.js';
 import {listAdmins,addAdmin,removeAdmin,passwordCheck} from './lib/admins.js';
-import {parentFeedbackDefaults,parentFeedbackQuestions} from '../src/parentFeedback.js';
+import {parentFeedbackDefaults,parentFeedbackQuestions} from './lib/parentFeedback.js';
 import {fileURLToPath} from 'node:url';
 
 const uuid=z.string().uuid();
@@ -100,7 +100,7 @@ export function createApp({db,config,calls=createCallService(db,config),admissio
     const rejected=rows.filter(r=>r.reason).map(r=>({row:r.row,reason:r.reason}));
     res.status(201).json({...result,students_saved,students_error,rejected});
   });
-  if(config.serveFrontend){const dir=fileURLToPath(new URL('../dist/',import.meta.url));app.use(express.static(dir));app.get(/^\/(?!api(?:\/|$)).*/,(_req,res)=>res.sendFile(dir+'index.html'));}
+  if(config.serveFrontend){const dir=fileURLToPath(new URL('../frontend/dist/',import.meta.url));app.use(express.static(dir));app.get(/^\/(?!api(?:\/|$)).*/,(_req,res)=>res.sendFile(dir+'index.html'));}
   app.use((_req,res)=>res.status(404).json({error:'API route not found.'}));
   app.use((error,_req,res,_next)=>{
     if(error instanceof z.ZodError)return res.status(400).json({error:error.issues.map(i=>i.message).join(' ')});

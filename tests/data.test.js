@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseCSV,validateRows,toCSV,sampleCSV} from '../src/data.js';
+import {parseCSV,validateRows,toCSV,sampleCSV} from '../frontend/src/data.js';
 test('sample CSV produces two valid records',()=>{
  const records=validateRows(parseCSV(sampleCSV));
  assert.equal(records.length,2);assert.ok(records.every(r=>r.errors.length===0));

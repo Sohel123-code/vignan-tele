@@ -96,7 +96,7 @@ Ask Exotel (sales or support):
 
 ## Code
 
-- `server/lib/exotel.js`: connector (place call, read status, credential check)
-- `server/exotel-check.js`: `npm run exotel:check`
-- `server/exotel-call.js`: `npm run exotel:call -- <number>`
+- `backend/lib/exotel.js`: connector (place call, read status, credential check)
+- `backend/exotel-check.js`: `npm run exotel:check`
+- `backend/exotel-call.js`: `npm run exotel:call -- <number>`
 - `tests/exotel.test.js`: tests with a mocked Exotel; no real calls

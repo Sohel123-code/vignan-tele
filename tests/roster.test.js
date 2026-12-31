@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createApp} from '../server/app.js';
-import {readConfig} from '../server/lib/config.js';
+import {createApp} from '../backend/app.js';
+import {readConfig} from '../backend/lib/config.js';
 
 // Just enough of the Supabase query builder for the calling routes.
 function memoryDb(tables){

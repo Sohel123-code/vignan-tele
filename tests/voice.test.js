@@ -2,12 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {setTimeout as wait} from 'node:timers/promises';
-import {runVoiceSession} from '../server/lib/voice.js';
-import {parseExtraction,speechCode,languageFor,languageQuestion,END} from '../server/lib/conversation.js';
-import {rawPcm,createSarvam} from '../server/lib/sarvam.js';
-import {readConfig} from '../server/lib/config.js';
-import {placeStreamCall} from '../server/lib/exotel.js';
-import {createCallService} from '../server/lib/calls.js';
+import {runVoiceSession} from '../backend/lib/voice.js';
+import {parseExtraction,speechCode,languageFor,languageQuestion,END} from '../backend/lib/conversation.js';
+import {rawPcm,createSarvam} from '../backend/lib/sarvam.js';
+import {readConfig} from '../backend/lib/config.js';
+import {placeStreamCall} from '../backend/lib/exotel.js';
+import {createCallService} from '../backend/lib/calls.js';
 
 function session(replies,language='English'){
  const socket=new EventEmitter(),sent=[];let ears,result;socket.readyState=1;
@@ -154,7 +154,7 @@ test('if the voice fails once, or noise interrupts, the call keeps going',async(
 });
 
 test('a call asks the saved questions in order, or the standard ones when none are given',async()=>{
- const {systemPrompt}=await import('../server/lib/conversation.js');
+ const {systemPrompt}=await import('../backend/lib/conversation.js');
  const saved=systemPrompt({students:'Asha',language:languageFor('English'),questions:['Is the Wi-Fi good?']});
  assert.match(saved,/1\. Is the Wi-Fi good\?\n   2\. Do you have any other concern/);assert.doesNotMatch(saved,/How is the hostel/);
  assert.match(systemPrompt({students:'Asha',language:languageFor('English')}),/5\. How is the hostel\?\n   6\. How is the college bus/);

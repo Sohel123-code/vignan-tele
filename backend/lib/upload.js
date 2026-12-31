@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import {normalizePhone} from './phone.js';
-import {callListColumns} from '../../src/callListFormat.js';
+import {callListColumns} from './callListFormat.js';
 
 const bad=message=>Object.assign(new Error(message),{status:400});
 const text=value=>String(value??'').trim();

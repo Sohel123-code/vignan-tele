@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeBranch,normalizeSection,normalizeFaculty,indiaDate,databaseMessage} from '../src/college.js';
-import {toCSV} from '../src/data.js';
+import {normalizeBranch,normalizeSection,normalizeFaculty,indiaDate,databaseMessage} from '../frontend/src/college.js';
+import {toCSV} from '../frontend/src/data.js';
 
 test('branch and section values are normalized and scoped to an academic year',()=>{
  assert.deepEqual(normalizeBranch('  Computer   Science  ',' cse '),{name:'Computer Science',code:'CSE'});

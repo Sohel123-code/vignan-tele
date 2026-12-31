@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createApp} from '../server/app.js';
-import {createAdmissions} from '../server/admissions.js';
-import {parseLeads,sampleWorkbook} from '../server/admission/import.js';
+import {createApp} from '../backend/app.js';
+import {createAdmissions} from '../backend/admissions.js';
+import {parseLeads,sampleWorkbook} from '../backend/admission/import.js';
 
 const users={admin:{id:'1',email:'a@x.test',app_metadata:{role:'admin'}},other:{id:'2',email:'b@x.test',app_metadata:{}}};
 const db={auth:{getUser:async token=>({data:{user:users[token]||null},error:null})}};

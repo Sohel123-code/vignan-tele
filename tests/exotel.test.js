@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readExotelConfig,exotelReadiness,placeExotelCall,getExotelCall,summarizeExotelCall,checkExotelCredentials} from '../server/lib/exotel.js';
+import {readExotelConfig,exotelReadiness,placeExotelCall,getExotelCall,summarizeExotelCall,checkExotelCredentials} from '../backend/lib/exotel.js';
 
 const env={EXOTEL_SID:'college1',EXOTEL_API_KEY:'key',EXOTEL_API_TOKEN:'s3cr3t-tok',EXOTEL_CALLER_ID:'08047112233',EXOTEL_APP_ID:'123456'};
 const config=readExotelConfig(env);

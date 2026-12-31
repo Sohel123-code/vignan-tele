@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as XLSX from 'xlsx';
 import {PGlite} from '@electric-sql/pglite';
-import {normalizePhone} from '../server/lib/phone.js';
-import {parseCallList,sampleWorkbook,uploadName} from '../server/lib/upload.js';
-import {saveStudents} from '../server/lib/students.js';
-import {createApp} from '../server/app.js';
-import {readConfig} from '../server/lib/config.js';
+import {normalizePhone} from '../backend/lib/phone.js';
+import {parseCallList,sampleWorkbook,uploadName} from '../backend/lib/upload.js';
+import {saveStudents} from '../backend/lib/students.js';
+import {createApp} from '../backend/app.js';
+import {readConfig} from '../backend/lib/config.js';
 
 function workbook(rows,type='xlsx'){const b=XLSX.utils.book_new();XLSX.utils.book_append_sheet(b,XLSX.utils.aoa_to_sheet(rows),'Contacts');return XLSX.write(b,{type:'buffer',bookType:type});}
 test('the prescribed XLS/XLSX call list keeps every row and takes the parent number, not the student number',()=>{

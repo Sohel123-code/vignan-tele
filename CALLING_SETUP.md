@@ -6,7 +6,7 @@ The agent greets the parent, asks whether to speak English or Telugu, asks for t
 
 ## Settings
 
-The backend reads the project root `.env`; optional values in `server/.env` override it.
+The backend reads the project root `.env`; optional values in `backend/.env` override it.
 
 ```dotenv
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
