@@ -19,8 +19,9 @@ export function readConfig(env=process.env){
   if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid PORT');
   return {
     port,supabaseUrl:(env.SUPABASE_URL||env.VITE_SUPABASE_URL)?.trim(),supabaseKey:(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_SECRET_KEY)?.trim(),
-    serveFrontend:env.SERVE_FRONTEND==='true',
-    exotel:readExotelConfig(env),sarvamKey:keys[0]||'',sarvamKeys:keys,publicUrl:env.PUBLIC_URL?.trim()||'',
+    // On Render one service serves the website too, unless told otherwise.
+    serveFrontend:env.SERVE_FRONTEND?env.SERVE_FRONTEND==='true':Boolean(env.RENDER),
+    exotel:readExotelConfig(env),sarvamKey:keys[0]||'',sarvamKeys:keys,publicUrl:env.PUBLIC_URL?.trim()||env.RENDER_EXTERNAL_URL?.trim()||'',
     origins:(env.ALLOWED_ORIGIN||'http://localhost:5173,http://127.0.0.1:5173').split(',').map(s=>s.trim()).filter(Boolean),
   };
 }
