@@ -10,9 +10,10 @@ import {createApp} from '../backend/app.js';
 import {createAdmissions} from '../backend/admissions.js';
 
 const config=readConfig();
-// Exotel needs the site's public address; Vercel provides the production one.
+// Exotel needs the site's public address. The backend is this site, so Vercel's own address
+// wins over any PUBLIC_URL left over from another host.
 const site=process.env.VERCEL_PROJECT_PRODUCTION_URL;
-config.publicUrl=config.publicUrl||(site?`https://${site}`:'');
+if(site)config.publicUrl=`https://${site}`;
 config.serveFrontend=false; // Vercel serves the website itself
 // A function is stopped after 300 seconds (vercel.json), so calls must end before that.
 config.exotel.timeLimit=Math.min(config.exotel.timeLimit,290);
@@ -21,7 +22,7 @@ config.exotel.timeLimit=Math.min(config.exotel.timeLimit,290);
 const background=work=>{waitUntil(work);return work;};
 const db=createDatabase(config);
 const calls=createCallService(db,config,{serverless:true,background});
-const admission=createAdmissions(db,config,{env:{...process.env,ADMISSION_PUBLIC_URL:process.env.ADMISSION_PUBLIC_URL||config.publicUrl},serverless:true,background});
+const admission=createAdmissions(db,config,{env:{...process.env,ADMISSION_PUBLIC_URL:config.publicUrl},serverless:true,background});
 const tick=async()=>{
   await calls.reconcile().catch(e=>console.error('Could not check open calls:',e.message));
   await admission.tick();
