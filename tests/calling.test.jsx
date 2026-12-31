@@ -70,12 +70,12 @@ test('Call all confirms once and calls every waiting parent number together',asy
  const user=userEvent.setup();const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
  callingRequest.mockImplementation(async path=>path==='/calling/config'?{ready:true,missing:[]}:path.startsWith('/calling/students?')?[student('1','Asha'),student('2','Kiran'),student('3','Done',{call_status:'completed'})]:path==='/calling/call-all'?{total:2,started:2,failed:[]}:[]);
  render(<Calling section={{id:'s1'}}/>);
- const button=await screen.findByRole('button',{name:'Call all parents (2)'});
+ const button=await screen.findByRole('button',{name:'Call all parents (3)'});
  await vi.waitFor(()=>expect(button.disabled).toBe(false));
  await user.click(button);
  await screen.findByText(/Calling 2 of 2 parents/);
  expect(confirm).toHaveBeenCalledTimes(1);
- expect(callingRequest.mock.calls.find(([path])=>path==='/calling/call-all')[1].body).toEqual({section_id:'s1',skip_completed:true});
+ expect(callingRequest.mock.calls.find(([path])=>path==='/calling/call-all')[1].body).toEqual({section_id:'s1',skip_completed:false});
  await user.click(screen.getByLabelText('Skip parents who already gave feedback'));
- expect(screen.getByRole('button',{name:'Call all parents (3)'})).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Call all parents (2)'})).toBeTruthy();
 });

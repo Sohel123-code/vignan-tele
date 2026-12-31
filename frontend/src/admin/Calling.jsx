@@ -31,7 +31,7 @@ export default function Calling({section,onSaved}){
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
   const [file,setFile]=useState(null),input=useRef(null),pending=useRef(false);
   const [setup,setSetup]=useState(null),[refresh,setRefresh]=useState(0),[language,setLanguage]=useState('');
-  const [skipDone,setSkipDone]=useState(true);
+  const [skipDone,setSkipDone]=useState(false);
   const path=`/calling/students?section_id=${section.id}`;
   useEffect(()=>{let active=true;
     if(callingApiConfigured)callingRequest('/calling/config').then(value=>{if(active)setSetup(value);}).catch(()=>{});
