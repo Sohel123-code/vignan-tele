@@ -61,3 +61,9 @@ Files may have up to 200 rows and 2 MB. Every row is kept in `calling_upload_row
 ## Hosting
 
 Deploy the backend with `npm run server` on an always-running Node host that supports WebSockets and set `ALLOWED_ORIGIN` to the frontend address. Or set `SERVE_FRONTEND=true` and build with `VITE_API_URL=/` to serve both together.
+
+## Everything on Vercel
+
+`api/server.js` runs the backend as a Vercel Function, so no separate server is needed. Enable Fluid compute, set the server variables (Supabase secret, Exotel, Sarvam) in Vercel, and leave `VITE_API_URL` unset.
+
+Run `supabase/vercel-tick.sql` once so waiting calls are dialled with no page open. Limit: a call ends after at most 290 seconds. Do not run a second backend (Render or a laptop) against the same database.

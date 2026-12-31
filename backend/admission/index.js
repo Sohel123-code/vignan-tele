@@ -19,11 +19,11 @@ const VOICES = ['ishita', 'priya', 'kavya', 'shreya', 'neha'];
  *   admission.attach(httpServer);
  * `auth` replaces the default sign-in check. `store`, `exotel` and `sarvam` can be replaced in tests.
  */
-export function createAdmissionModule({ env = process.env, auth, log = console, ...parts } = {}) {
+export function createAdmissionModule({ env = process.env, auth, log = console, serverless = false, background = (work) => work, ...parts } = {}) {
   const config = loadConfig(env);
   const store = parts.store ?? createStore(config);
   const service = createService({
-    store, config, log,
+    store, config, log, serverless, background,
     exotel: parts.exotel ?? createExotel(config.exotel),
     sarvam: parts.sarvam ?? createSarvam(config.sarvamKeys),
   });
@@ -39,6 +39,8 @@ export function createAdmissionModule({ env = process.env, auth, log = console, 
   router.get('/health', (req, res) => res.json({ ok: true, module: 'admission' }));
   router.use(auth ?? supabaseAuth(config));
   router.use(express.json({ limit: '200kb' }));
+  // Nothing runs between requests on serverless, so each request moves waiting calls along.
+  if (serverless) router.use((req, res, next) => { background(service.tick()); next(); });
   router.param('id', (req, res, next, id) => next(UUID.test(id) ? undefined : new UserError('Not found', 404)));
 
   const found = (x) => { if (!x) throw new UserError('Not found', 404); return x; };
@@ -118,7 +120,7 @@ export function createAdmissionModule({ env = process.env, auth, log = console, 
     const [call, messages] = await Promise.all([store.getCall(req.params.id), store.messages(req.params.id)]);
     res.json({ call: found(call), messages });
   });
-  router.post('/calls/:id/hang-up', (req, res) => { service.hangUp(req.params.id); res.json({ ok: true }); });
+  router.post('/calls/:id/hang-up', async (req, res) => { await service.hangUp(req.params.id); res.json({ ok: true }); });
   router.post('/calls/:id/analyse', async (req, res) => {
     found(await store.getCall(req.params.id));
     res.json(await service.analyse(req.params.id));
@@ -173,6 +175,10 @@ export function createAdmissionModule({ env = process.env, auth, log = console, 
       service.start().catch((e) => log.error('[admission] could not start the dispatcher:', e.message));
     },
     stop: service.stop,
+    /** For hosts that accept the WebSocket themselves instead of calling attach(). */
+    connect: (ws) => service.handleStream(ws),
+    /** Dials waiting calls and follows the others, for hosts without a running timer. */
+    tick: () => service.tick(),
     /** For tunnels whose address changes. New calls use the new address. */
     setPublicUrl(url) { config.publicUrl = url.replace(/\/+$/, ''); },
     streamPath: `/api/admission/stream/${config.streamToken}`,

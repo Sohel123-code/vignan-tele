@@ -15,6 +15,7 @@ export function loadConfig(env) {
     subdomain: get('EXOTEL_SUBDOMAIN') || 'api.exotel.com',
     sid: get('EXOTEL_SID'),
     callerId: get('EXOTEL_CALLER_ID'),
+    ...(get('ADMISSION_TIME_LIMIT_SECONDS') && { timeLimit: Number(get('ADMISSION_TIME_LIMIT_SECONDS')) }),
   };
   // Unguessable path segment for the audio stream, derived so that there is no extra secret to manage.
   const streamToken = createHmac('sha256', exotel.token || 'unset').update('admission-stream').digest('hex').slice(0, 32);

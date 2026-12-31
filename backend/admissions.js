@@ -15,7 +15,7 @@ export const adminOnly=db=>async(req,res,next)=>{
 export function createAdmissions(db,config,{env=process.env,address=publicUrl,...parts}={}){
   const admin=adminOnly(db);
   const module=createAdmissionModule({
-    env:{...env,VITE_SUPABASE_URL:config.supabaseUrl,SUPABASE_SECRET_KEY:config.supabaseKey},
+    env:{...env,...(parts.serverless&&{ADMISSION_TIME_LIMIT_SECONDS:'290'}),VITE_SUPABASE_URL:config.supabaseUrl,SUPABASE_SECRET_KEY:config.supabaseKey},
     // Without ADMISSION_PUBLIC_URL, call audio uses the same address as feedback calls (PUBLIC_URL or ngrok).
     auth:async(req,res,next)=>{
       try{

@@ -26,5 +26,8 @@
     "@testing-library/user-event": "^14.6.8",
     "jsdom": "^29.1.1",
     "vitest": "^5.0.5"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.10"
   }
 }

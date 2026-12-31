@@ -1,9 +1,9 @@
 import {supabase} from './auth';
 const configuredUrl=(import.meta.env.VITE_API_URL||'').trim();
-// Vite forwards local /api requests to the backend. Production keeps its
-// explicitly configured HTTPS backend (or / for single-host deployments).
+// Vite forwards local /api requests to the backend. In production the API is on
+// the same site (Vercel), unless VITE_API_URL names a separate backend.
 const base=import.meta.env.DEV?'':configuredUrl.replace(/\/$/,'');
-export const callingApiConfigured=import.meta.env.DEV||Boolean(configuredUrl);
+export const callingApiConfigured=true;
 export async function callingRequest(path,{method='GET',body,signal,blob=false}={}){
   if(!callingApiConfigured)throw new Error('Set VITE_API_URL to your calling backend URL and rebuild the frontend.');
   const {data,error}=await supabase.auth.getSession();

@@ -19,11 +19,14 @@ const fail=(status,message)=>Object.assign(new Error(message),{status});
 // No calls are placed yet, so every uploaded parent is kept as a contact.
 const maxContacts=200;
 
-export function createApp({db,config,calls=createCallService(db,config),admission=null,checkPassword=passwordCheck(config)}){
+export function createApp({db,config,calls=createCallService(db,config),admission=null,checkPassword=passwordCheck(config),tick=null}){
   const app=express();app.disable('x-powered-by');
   app.use(cors({origin(origin,cb){cb(null,!origin||config.origins.includes(origin));},allowedHeaders:['Content-Type','Authorization'],methods:['GET','POST','PUT','PATCH','DELETE','OPTIONS']}));
   app.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
   app.get('/health',(_req,res)=>res.json({ok:true}));
+  // The database calls this while calls are waiting (supabase/vercel-tick.sql). It takes no input
+  // and only moves on calls an admin already queued, so it needs no sign-in.
+  if(tick)app.get('/api/tick',async(_req,res)=>{await tick();res.json({ok:true});});
   // Admission calling signs users in itself, and its health check must stay open.
   if(admission)app.use('/api/admission',admission.router);
   app.use('/api',async(req,res,next)=>{
@@ -51,7 +54,11 @@ export function createApp({db,config,calls=createCallService(db,config),admissio
   });
   app.get('/api/calling/config',async(_req,res)=>res.json(await calls.readiness()));
   // Calls are placed from the section's saved student list.
-  app.get('/api/calling/students',async(req,res)=>res.json(await listStudents(db,uuid.parse(req.query.section_id))));
+  app.get('/api/calling/students',async(req,res)=>{
+    const sectionId=uuid.parse(req.query.section_id);
+    await calls.reconcile?.().catch(e=>console.error('Could not check open calls:',e.message));
+    res.json(await listStudents(db,sectionId));
+  });
   app.post('/api/calling/call',express.json({limit:'2kb'}),async(req,res)=>{
     const {student_id,language}=z.object({student_id:uuid,language:z.enum(['English','Telugu','Hindi']).optional()}).parse(req.body);
     const {contactId,records}=await contactForStudent(db,student_id,req.admin.id);

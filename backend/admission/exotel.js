@@ -3,7 +3,7 @@ const STATUS = {
   'no-answer': 'no_answer', busy: 'busy', failed: 'failed', canceled: 'no_answer',
 };
 
-export function createExotel({ key, token, subdomain, sid, callerId }) {
+export function createExotel({ key, token, subdomain, sid, callerId, timeLimit = 330 }) {
   const base = `https://${subdomain}/v1/Accounts/${sid}`;
   const authorization = 'Basic ' + Buffer.from(`${key}:${token}`).toString('base64');
 
@@ -31,7 +31,7 @@ export function createExotel({ key, token, subdomain, sid, callerId }) {
         CallerId: callerId,
         StreamUrl: streamUrl,
         StreamType: 'bidirectional',
-        TimeLimit: '330',
+        TimeLimit: String(timeLimit),
       });
       return call.Sid;
     },

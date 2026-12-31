@@ -18,7 +18,8 @@ export async function publicUrl(config){
   }catch{return null;}
 }
 
-export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarvam(config.sarvamKeys||config.sarvamKey),place=placeStreamCall,status=getExotelCall,address=publicUrl,pollMs=5000,log=console.error}={}){
+export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarvam(config.sarvamKeys||config.sarvamKey),place=placeStreamCall,status=getExotelCall,address=publicUrl,pollMs=5000,log=console.error,serverless=false,background=work=>work}={}){
+  // serverless: any instance may receive the call audio, so calls are saved in the database.
   const sessions=new Map(),timers=new Set();
 
   async function readiness(){
@@ -86,24 +87,75 @@ export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarv
     const token=randomBytes(24).toString('hex');
     const session={attemptId:attempt.data.id,contactId:contact.id,details:{parent:contact.name,records,language,questions,
       students:[...new Set(records.map(r=>r.name).filter(Boolean))].join(' and ')||'your child'}};
-    sessions.set(token,session);
+    session.token=token;
+    if(!serverless)sessions.set(token,session);
     try{
+      if(serverless)await query(events().insert({event_id:'session:'+token,payload:session}));
       const base=(await address(config)).replace(/^https:/,'wss:');
       const call=await place(config.exotel,{to:contact.phone,streamUrl:`${base}/voice/${token}?sample-rate=8000`,customField:session.attemptId});
       session.sid=call.sid;
+      if(serverless)await query(events().update({payload:session}).eq('event_id','session:'+token));
     }catch(e){sessions.delete(token);await failAttempt(session.attemptId,contact.id,e.message);throw e;}
     // outpero_call_id is the provider call ID column.
     await query(db.from('calling_calls').update({outpero_call_id:session.sid}).eq('id',session.attemptId));
-    watch(token,session);
+    if(!serverless)watch(token,session);
     return {call_id:session.attemptId,status:'calling'};
   }
   function run(socket,token,session){
     sessions.delete(token);session.answeredAt=Date.now();
-    runVoiceSession(socket,{sarvam,details:session.details,log,onEnd:result=>{complete(session,result).catch(async e=>{log('Saving the call failed: '+e.message);await failAttempt(session.attemptId,session.contactId,'The call ended but its feedback could not be saved.').catch(err=>log(err.message));});}});
+    if(serverless)background(forget(token).catch(e=>log(e.message)));
+    runVoiceSession(socket,{sarvam,details:session.details,log,onEnd:result=>{background(complete(session,result).catch(async e=>{log('Saving the call failed: '+e.message);await failAttempt(session.attemptId,session.contactId,'The call ended but its feedback could not be saved.').catch(err=>log(err.message));}));}});
   }
   // Only the call we just placed is accepted: by the random token in the address, or, if Exotel
   // drops that, by the token or Exotel call ID in the first "start" message.
+  // Saved calls live in calling_webhook_events until their audio arrives.
+  const events=()=>db.from('calling_webhook_events');
+  const forget=token=>query(events().update({status:'processed'}).eq('event_id','session:'+token));
+  const saved=(column,value)=>query(events().select('payload').eq(column,value).maybeSingle()).then(row=>row?.payload||null);
+  function connectSaved(socket,token){
+    const early=[];let looking=false;
+    const reject=()=>{socket.off('message',first);log('Rejected a voice connection that matches no call in progress.');socket.close(1008,'Unknown call');};
+    const timer=setTimeout(reject,10000);
+    async function first(data){
+      early.push(data);
+      if(looking)return;
+      let event;try{event=JSON.parse(data);}catch{return;}
+      if(event.event!=='start')return;
+      looking=true;
+      try{
+        const sent=event.start?.custom_parameters?.token||token;
+        const session=(sent&&await saved('event_id','session:'+sent))||(event.start?.call_sid&&await saved('payload->>sid',event.start.call_sid));
+        clearTimeout(timer);
+        if(!session)return reject();
+        socket.off('message',first);
+        run(socket,session.token,session);
+        for(const message of early)socket.emit('message',message);
+      }catch(e){log(e.message);clearTimeout(timer);reject();}
+    }
+    socket.on('message',first);
+    socket.on('close',()=>clearTimeout(timer));
+  }
+  // No timers run between requests on serverless, so unanswered calls are closed when the page asks.
+  async function reconcile(){
+    if(!serverless)return;
+    const open=await query(db.from('calling_calls').select('id,contact_id,started_at').is('ended_at',null));
+    for(const call of open){
+      const age=Date.now()-Date.parse(call.started_at);
+      if(age<20000)continue;
+      try{
+        if(age>10*60000){await failAttempt(call.id,call.contact_id,'The connection to this call was lost.');continue;}
+        const row=await query(events().select('status,payload').eq('payload->>attemptId',call.id).maybeSingle());
+        if(!row||row.status==='processed'||!row.payload.sid)continue;
+        const found=await status(config.exotel,row.payload.sid);
+        if(!found.final)continue;
+        await forget(row.payload.token);
+        if(['no-answer','busy'].includes(found.status))await store({attemptId:call.id},{status:'no_answer',summary:found.status==='busy'?'The number was busy.':'The parent did not answer.'});
+        else await failAttempt(call.id,call.contact_id,found.status==='completed'?'The call connected but the voice stream never reached this server.':`Exotel reported the call as ${found.status}.`);
+      }catch(e){log(e.message);}
+    }
+  }
   function connect(socket,token){
+    if(serverless)return connectSaved(socket,token);
     if(sessions.has(token))return run(socket,token,sessions.get(token));
     const reject=()=>{log('Rejected a voice connection that matches no call in progress.');socket.close(1008,'Unknown call');};
     const timer=setTimeout(reject,5000);
@@ -125,5 +177,5 @@ export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarv
     const open=await query(db.from('calling_calls').select('id,contact_id').is('ended_at',null));
     for(const call of open)await failAttempt(call.id,call.contact_id,'The server restarted during this call.');
   }
-  return {readiness,start,connect,recover,stop(){timers.forEach(clearInterval);}};
+  return {readiness,start,connect,recover,reconcile,stop(){timers.forEach(clearInterval);}};
 }

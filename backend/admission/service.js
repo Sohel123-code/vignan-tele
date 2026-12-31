@@ -18,7 +18,10 @@ export function parseIndiaTime(value) {
 const FAILED = ['failed', 'busy', 'no_answer'];
 const DONT_OVERWRITE = new Set(['do_not_call', 'wrong_number', 'not_interested', 'interested', 'callback', 'follow_up']);
 
-export function createService({ store, exotel, sarvam, config, log = console }) {
+// Left on a live call's row when "End call" reaches an instance that is not holding the call.
+const HANG_UP = 'Ending the call...';
+
+export function createService({ store, exotel, sarvam, config, log = console, serverless = false, background = (work) => work, hangUpCheckMs = 3000 }) {
   const sessions = new Map();     // call id -> CallSession
   const greetings = new Map();    // call id -> prepared greeting audio
   const streamed = new Set();     // calls whose audio reached us
@@ -64,7 +67,7 @@ export function createService({ store, exotel, sarvam, config, log = console }) 
         throw e;
       }
     }
-    tick();
+    background(tick());
     return { queued: rows.length, skipped };
   }
 
@@ -75,13 +78,14 @@ export function createService({ store, exotel, sarvam, config, log = console }) 
       const lead = await store.getLead(call.lead_id);
       const text = buildGreeting(settings, lead);
       // Prepared while the phone rings, so the AI speaks the moment it is answered.
-      const audio = (async () => {
+      const audio = serverless ? null : (async () => {
         const chunks = [];
         for await (const c of sarvam.speak(text, 'en-IN', settings.voice)) chunks.push(c);
         return Buffer.concat(chunks);
       })();
-      audio.catch(() => {});
-      greetings.set(call.id, { text, audio });
+      audio?.catch(() => {});
+      // The audio may arrive on another instance, which cannot use this prepared copy.
+      if (!serverless) greetings.set(call.id, { text, audio });
       const sid = await exotel.placeCall(call.phone, config.streamUrl);
       await store.updateCall(call.id, { exotel_sid: sid });
     } catch (e) {
@@ -117,6 +121,11 @@ export function createService({ store, exotel, sarvam, config, log = console }) 
 
   async function follow(call) {
     if (streamed.has(call.id)) return; // the conversation itself will close it
+    // It may be live on another instance. No call lasts six minutes there.
+    if (serverless && call.status === 'in_progress') {
+      if (Date.now() - Date.parse(call.started_at) > 6 * 60_000) await closeCall(call, 'failed', { error: 'The connection to this call was lost.' });
+      return;
+    }
     let remote;
     try { remote = await exotel.getCall(call.exotel_sid); } catch (e) { return log.warn('[admission]', e.message); }
     if (streamed.has(call.id)) return;
@@ -187,10 +196,18 @@ export function createService({ store, exotel, sarvam, config, log = console }) 
         greeting: prepared?.text ?? buildGreeting(settings, lead),
         greetingAudio: await prepared?.audio.catch(() => null),
         onMessage: (m) => store.saveMessages(call.id, [m]).catch((e) => log.warn('[admission] transcript:', e.message)),
-        onEnd: (result) => finishSession({ ...call, started_at: answeredAt }, lead, result)
-          .catch((e) => log.error('[admission] could not save call:', e.message)),
+        onEnd: (result) => background(finishSession({ ...call, started_at: answeredAt }, lead, result)
+          .catch((e) => log.error('[admission] could not save call:', e.message))),
       });
       sessions.set(call.id, session);
+      if (serverless) {
+        const check = setInterval(async () => {
+          if (session.ended) return clearInterval(check);
+          const row = await store.getCall(call.id).catch(() => null);
+          if (row?.error === HANG_UP) session.end('Ended by staff');
+        }, hangUpCheckMs);
+        ws.on('close', () => clearInterval(check));
+      }
       greetings.delete(call.id);
       return session;
     } catch (e) {
@@ -251,10 +268,11 @@ export function createService({ store, exotel, sarvam, config, log = console }) 
       const done = await Promise.all(queued.map((c) => store.updateCall(c.id, { status: 'cancelled', ended_at: new Date().toISOString() }, ['queued'])));
       return done.filter(Boolean).length;
     },
-    hangUp(callId) {
+    async hangUp(callId) {
       const session = sessions.get(callId);
-      if (!session) throw new UserError('This call is not live right now.', 409);
-      session.end('Ended by staff');
+      if (session) return session.end('Ended by staff');
+      if (serverless && await store.updateCall(callId, { error: HANG_UP }, ['in_progress'])) return;
+      throw new UserError('This call is not live right now.', 409);
     },
     async setDoNotCall(lead, on) {
       const phones = [lead.student_phone, lead.parent_phone].filter(Boolean);
