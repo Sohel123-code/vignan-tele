@@ -4,6 +4,7 @@ import {query,rpc} from './supabase.js';
 import {exotelReadiness,placeStreamCall,getExotelCall} from './exotel.js';
 import {createSarvam} from './sarvam.js';
 import {runVoiceSession} from './voice.js';
+import {callQuestions} from './roster.js';
 import {extractionPrompt,parseExtraction} from './conversation.js';
 
 const fail=(status,message)=>Object.assign(new Error(message),{status});
@@ -58,7 +59,7 @@ export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarv
         if(['no-answer','busy'].includes(call.status))await store(session,{status:'no_answer',summary:call.status==='busy'?'The number was busy.':'The parent did not answer.'});
         else await failAttempt(session.attemptId,session.contactId,call.status==='completed'?'The call connected but the voice stream never reached this server. Check the public address and that Voicebot streaming is enabled in Exotel.':`Exotel reported the call as ${call.status}.`);
       }catch(e){log(e.message);}
-    },pollMs);
+    },pollMs*Math.max(1,Math.ceil(timers.size/10)));
     timers.add(timer);
   }
   // Current attendance from the students table, falling back to the uploaded sheet.
@@ -67,22 +68,24 @@ export function createCallService(db,config,{sarvam=config.sarvamKey&&createSarv
     const saved=ids.length&&section?await query(db.from('students').select('student_id,attendance').eq('section_id',section).in('student_id',ids)):[];
     return [...new Map(rows.map(r=>[r.student_id,r])).values()].map(r=>({name:r.student_name,attendance:saved.find(s=>s.student_id===r.student_id)?.attendance??(r.details?.attendance||null)}));
   }
-  async function start(contactId,language){
+  async function start(contactId,language,given){
     const state=await readiness();
     if(!state.ready)throw fail(503,'Calling setup is incomplete: '+state.missing.join('; '));
     const contact=await query(db.from('calling_contacts').select('*,calling_upload_rows(student_id,student_name,details),calling_campaigns(section_id)').eq('id',contactId).maybeSingle());
     if(!contact)throw fail(404,'Parent not found.');
     if(await query(db.from('calling_suppressions').select('phone').eq('phone',contact.phone).maybeSingle()))throw fail(409,'This parent asked not to be called again.');
     const rows=contact.calling_upload_rows||[];
-    const records=await studentRecords(contact,rows);
+    const records=given||await studentRecords(contact,rows);
+    const section=contact.calling_campaigns?.section_id;
+    const questions=section?await callQuestions(db,section):undefined;
     const busy='A call to this parent is already in progress.';
     const attempt=await db.from('calling_calls').insert({contact_id:contact.id,status:'calling'}).select().single();
     if(attempt.error)throw attempt.error.code==='23505'?fail(409,busy):attempt.error;
     const marked=await db.from('calling_contacts').update({call_status:'calling',last_error:null}).eq('id',contact.id);
     if(marked.error){await failAttempt(attempt.data.id,contact.id,busy);throw marked.error.code==='23505'?fail(409,busy):marked.error;}
     const token=randomBytes(24).toString('hex');
-    const session={attemptId:attempt.data.id,contactId:contact.id,details:{parent:contact.name,records,language,
-      students:[...new Set(rows.map(r=>r.student_name).filter(Boolean))].join(' and ')||'your child'}};
+    const session={attemptId:attempt.data.id,contactId:contact.id,details:{parent:contact.name,records,language,questions,
+      students:[...new Set(records.map(r=>r.name).filter(Boolean))].join(' and ')||'your child'}};
     sessions.set(token,session);
     try{
       const base=(await address(config)).replace(/^https:/,'wss:');

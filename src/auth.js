@@ -18,3 +18,11 @@ function makeClient() {
   } catch { return null; }
 }
 export const supabase = makeClient();
+
+// Checks the signed-in admin's own password again, before something is deleted.
+export async function verifyPassword(password) {
+  const {data,error:lookup} = await supabase.auth.getUser();
+  if (lookup || !data?.user?.email) throw new Error('Please sign in again.');
+  const {error} = await supabase.auth.signInWithPassword({email:data.user.email, password});
+  if (error) throw new Error(error.code==='invalid_credentials' ? 'Password is incorrect.' : error.message);
+}

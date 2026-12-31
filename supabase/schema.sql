@@ -128,6 +128,34 @@ begin
  end loop;
 end $$;
 
+-- Admins may delete records. A record that others depend on (students in a section,
+-- sections or faculty in a branch, call history) is protected by its foreign key.
+do $$
+declare t text;
+begin
+ foreach t in array array['branches','sections','students','feedback_records','faculty'] loop
+  execute format('grant delete on public.%I to authenticated',t);
+  execute format('drop policy if exists admin_delete on public.%I',t);
+  execute format('create policy admin_delete on public.%I for delete to authenticated using ((select auth.jwt() -> ''app_metadata'' ->> ''role'') = ''admin'')',t);
+ end loop;
+end $$;
+
+-- An empty section takes its own history and unused call lists with it. Students,
+-- feedback, saved setups or call history still block the delete, and then nothing is removed.
+create or replace function public.clear_section() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ delete from public.section_activity where section_id=old.id;
+ if to_regclass('public.calling_campaigns') is not null then
+  execute 'delete from public.calling_campaigns where section_id=$1' using old.id;
+ end if;
+ return old;
+end $$;
+revoke all on function public.clear_section() from public,anon,authenticated;
+drop trigger if exists clear_section on public.sections;
+create trigger clear_section before delete on public.sections
+for each row execute function public.clear_section();
+
 -- Prevent feedback from being linked to a student from another section.
 create or replace function public.validate_feedback_section() returns trigger
 language plpgsql set search_path='' as $$
@@ -147,8 +175,11 @@ create or replace function public.record_section_activity() returns trigger
 language plpgsql security definer set search_path='' as $$
 declare sid uuid; label text; description text;
 begin
- if tg_table_name='sections' then
-  sid:=new.id; label:='section'; description:='Section '||new.name||' created';
+ if tg_op='DELETE' then
+  sid:=old.section_id; label:='students'; description:=old.student_name||' ('||old.student_id||') removed';
+ elsif tg_table_name='sections' then
+  if tg_op='UPDATE' and new.name=old.name then return new; end if;
+  sid:=new.id; label:='section'; description:='Section '||new.name||case when tg_op='INSERT' then ' created' else ' renamed' end;
  elsif tg_table_name='students' then
   if tg_op='UPDATE' and to_jsonb(new)=to_jsonb(old) then return new; end if;
   sid:=new.section_id; label:='students'; description:=new.student_name||' ('||new.student_id||') '||case when tg_op='INSERT' then 'added' else 'updated' end;
@@ -157,7 +188,7 @@ begin
   select section_id,student_name into sid,label from public.students where id=new.student_id;
   description:=label||' marked '||new.status||' for '||new.date::text; label:='attendance';
  elsif tg_table_name='feedback_records' then
-  if tg_op='UPDATE' and to_jsonb(new)=to_jsonb(old) then return new; end if;
+  if tg_op='UPDATE' and new.status=old.status then return new; end if;
   sid:=new.section_id; label:='feedback';
   description:=new.feedback_type||' feedback '||case when tg_op='INSERT' then 'added' else 'marked '||new.status end;
  elsif tg_table_name='section_campaigns' then
@@ -167,6 +198,9 @@ begin
  return new;
 end $$;
 revoke all on function public.record_section_activity() from public,anon,authenticated;
+drop trigger if exists log_student_removal on public.students;
+create trigger log_student_removal after delete on public.students
+for each row execute function public.record_section_activity();
 do $$
 declare t text;
 begin

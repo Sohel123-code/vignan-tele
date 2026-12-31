@@ -5,6 +5,7 @@ import {supabase, isAdmin} from '../auth';
 import Workspace from './Workspace';
 import './admin.css';
 import './dashboard.css';
+import './records.css';
 
 function focusField(event) {
   if (!event.target.closest('button')) event.currentTarget.querySelector('input')?.focus();

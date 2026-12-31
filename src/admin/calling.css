@@ -11,3 +11,5 @@
 
 .section-workspace-grid.wide{grid-template-columns:minmax(0,1fr)}
 .call-feedback{margin-bottom:20px}.call-feedback .feedback-item-header>span{display:flex;gap:6px}.call-feedback .call-status{background:#edf1f7;color:#4d607a;text-transform:capitalize}.call-feedback .call-status.positive{background:#dcf3e8;color:#186348}.call-feedback .call-status.negative{background:#ffe7ea;color:#9c3044}.call-feedback details{margin-top:10px;font-size:13px}.call-feedback summary{cursor:pointer;font-weight:600}.call-feedback pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;line-height:1.7;max-height:300px;overflow:auto}.call-feedback a{display:inline-block;margin-top:8px;font-size:13px}
+
+.call-all{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:18px}.call-all label{display:flex;align-items:center;gap:8px;font-size:13px}

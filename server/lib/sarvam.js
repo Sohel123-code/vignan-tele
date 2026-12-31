@@ -17,15 +17,26 @@ export function createSarvam(keys,{fetcher=fetch,Socket=WebSocket,log=console.er
     current=(used+1)%list.length;
     log(`Sarvam key ${used+1} failed (${reason}); switching to key ${current+1} of ${list.length}.`);
   }
-  async function post(path,body){
+  // A live caller is waiting, so a failed request is tried again instead of dropping the reply.
+  async function post(path,body,timeout=10000){
+    const limit=Math.max(list.length,3);let broken=0;
     for(let attempt=1,index=current;;attempt++){
-      const response=await fetcher(BASE+path,{method:'POST',signal:AbortSignal.timeout(30000),headers:{'api-subscription-key':list[index],'Content-Type':'application/json'},body:JSON.stringify(body)});
-      const result=await response.json().catch(()=>null);
+      let response,result;
+      try{
+        response=await fetcher(BASE+path,{method:'POST',signal:AbortSignal.timeout(timeout),headers:{'api-subscription-key':list[index],'Content-Type':'application/json'},body:JSON.stringify(body)});
+        result=await response.json().catch(()=>null);
+      }catch(e){
+        // The network dropped or Sarvam took too long.
+        if(++broken<3)continue;
+        throw e;
+      }
       if(response.ok&&result)return result;
-      // 402: no credits. 401/403: bad key. 429: this key is rate limited, so only this request moves on.
+      // 402: no credits. 401/403: bad key. 429: this key is at its limit, so only this request moves on.
       const dead=[401,402,403].includes(response.status);
-      if(attempt<list.length&&(dead||response.status===429)){
-        if(dead){next(index,response.status);index=current;}else index=(index+1)%list.length;
+      const temporary=response.status===429||response.status>=500||response.ok;
+      if(attempt<limit&&((dead&&attempt<list.length)||temporary)){
+        if(dead){next(index,response.status);index=current;}
+        else{index=(index+1)%list.length;if(attempt>=list.length)await new Promise(resolve=>setTimeout(resolve,1000));}
         continue;
       }
       throw new Error(`Sarvam ${path} failed (${response.status}): ${result?.error?.message||'unreadable response'}`);
@@ -39,12 +50,12 @@ export function createSarvam(keys,{fetcher=fetch,Socket=WebSocket,log=console.er
     async think(messages,{json=false}={}){
       const result=await post('/v2/chat/completions',json
         ?{model:'sarvam-105b',messages,temperature:0.1,max_tokens:4000,reasoning_effort:'low',response_format:{type:'json_object'}}
-        :{model:'sarvam-105b-conversations',messages,temperature:0.4,max_tokens:250});
+        :{model:'sarvam-105b-conversations',messages,temperature:0.4,max_tokens:250},json?30000:10000);
       return result.choices?.[0]?.message?.content?.trim()||'';
     },
     listen(sampleRate,{onPartial,onFinal,onError}){
       const url=`${BASE.replace('https','wss')}/speech-to-text-realtime/ws?language_code=auto&model=saaras:v4&encoding=linear16&sample_rate=${sampleRate}&silence_duration_ms=700`;
-      const waiting=[];let socket,closed=false,switches=0;
+      const waiting=[];let socket,closed=false,switches=0,drops=0,reconnect;
       const send=chunk=>socket.send(JSON.stringify({event:'audio_input',audio:chunk}));
       function connect(){
         const used=current,own=socket=new Socket(url,{headers:{'api-subscription-key':list[used]}});
@@ -58,13 +69,21 @@ export function createSarvam(keys,{fetcher=fetch,Socket=WebSocket,log=console.er
         own.on('message',data=>{
           let event;try{event=JSON.parse(data);}catch{return;}
           if(own!==socket)return;
+          if(event.event?.startsWith('transcript.'))drops=0;
           if(event.event==='transcript.partial')onPartial(event.text||'');
           else if(event.event==='transcript.final'&&event.text?.trim())onFinal(event.text.trim());
           else if(event.event==='error'){
             if(!([401,402,403,429].includes(event.status_code)&&retry(event.code||event.status_code)))onError(new Error(event.message||'Speech recognition failed'));
           }
         });
-        own.on('close',code=>{if(code===1003&&own===socket)retry('speech recognition refused the key');});
+        // A connection that drops mid-call is opened again, or the agent would stop hearing.
+        own.on('close',code=>{
+          if(closed||own!==socket)return;
+          if(code===1003&&retry('speech recognition refused the key'))return;
+          if(++drops>5)return onError(new Error('Speech recognition keeps disconnecting'));
+          if(drops>1)next(used,'speech recognition disconnected');
+          reconnect=setTimeout(connect,(drops-1)*500);
+        });
         own.on('error',e=>{
           if(own!==socket)return;
           const status=Number(/Unexpected server response: (\d+)/.exec(e.message)?.[1]);
@@ -74,8 +93,8 @@ export function createSarvam(keys,{fetcher=fetch,Socket=WebSocket,log=console.er
       connect();
       return {
         // Audio that arrives while connecting is kept (up to about 10 seconds).
-        send(chunk){if(socket.readyState===WebSocket.OPEN)send(chunk);else if(socket.readyState===WebSocket.CONNECTING&&waiting.length<500)waiting.push(chunk);},
-        close(){closed=true;socket.close();},
+        send(chunk){if(socket.readyState===WebSocket.OPEN)send(chunk);else if(!closed&&waiting.length<500)waiting.push(chunk);},
+        close(){closed=true;clearTimeout(reconnect);socket.close();},
       };
     },
   };

@@ -1,0 +1,55 @@
+/* Edit and Delete sit behind three dots. Colors and fonts are the site's own. */
+.card-menu{flex-shrink:0}
+.portal .icon-action{width:36px;height:36px;display:grid;place-items:center;padding:0;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--college-muted);cursor:pointer}
+.portal .icon-action:hover:not(:disabled),.portal .icon-action[aria-expanded="true"]{background:#edf4fb;border-color:var(--college-border);color:var(--college-blue)}
+.portal .icon-action:disabled{opacity:.45;cursor:default}
+.portal .btn-secondary.danger{color:#992f33;border-color:#e9bfc2}
+.card-menu-list{position:fixed;z-index:60;min-width:140px;padding:6px;background:#fff;border:1px solid var(--college-border);border-radius:10px;box-shadow:0 5px 18px #1939581f}
+.portal .card-menu-list button{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:7px;background:transparent;font-family:inherit;font-size:14px;color:var(--college-ink);text-align:left;cursor:pointer}
+.portal .card-menu-list button:hover{background:#edf4fb}
+.portal .card-menu-list button.danger{color:#992f33}
+.portal .card-menu-list button.danger:hover{background:#fff1f1}
+
+.record-card{position:relative;display:flex;flex-direction:column;min-width:0}.record-card>button{flex:1}
+.record-card>.card-menu{position:absolute;top:10px;right:10px}
+.section-record>.section-card-btn{padding-right:52px}
+
+.actions-cell{width:1%;white-space:nowrap;text-align:right}
+.portal .table-scroll .actions-cell{position:sticky;right:0;background:#fff;box-shadow:-8px 0 8px -8px #1939581f}
+.portal .table-scroll th.actions-cell{background:#f1f5f7}
+.portal .table-scroll .invalid-row .actions-cell{background:#fff4eb}
+
+.feedback-item-corner{display:flex;align-items:center;gap:8px;margin-left:auto}
+
+.call-questions{margin-top:18px;padding:20px;border:1px solid #dce5ef;border-radius:12px;background:#fff}
+.call-questions ol{list-style:none;counter-reset:question;margin:16px 0;padding:0;border:1px solid #e3eaf2;border-radius:10px}
+.call-questions li{counter-increment:question;display:flex;gap:12px;align-items:center;padding:6px 8px 6px 14px;min-height:50px}
+.call-questions li+li{border-top:1px solid #e3eaf2}
+.call-questions li::before{content:counter(question);flex-shrink:0;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:#edf4fb;color:#1f5f8b;font-size:12px;font-weight:600}
+.call-questions li>div,.call-questions li>form{flex:1;min-width:0;display:flex;gap:8px;align-items:center}
+.call-questions li>form{flex-wrap:wrap}
+.call-questions li span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.call-questions .question-add{display:flex;gap:8px;flex-wrap:wrap}
+.call-questions input{flex:1;min-width:200px;padding:10px 12px;border:1px solid #c8d3de;border-radius:8px}
+.call-questions .btn-primary,.call-questions .btn-secondary{margin:0}
+
+/* Branch and section cards are all one size */
+.college-portal .branch-grid,.college-portal .section-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));grid-auto-rows:250px;gap:20px}
+.college-portal .record-card>.branch-card,.college-portal .record-card>.section-card-btn{width:100%;height:100%;min-height:0;overflow:hidden}
+.college-portal .section-card-btn{flex-direction:column;align-items:flex-start;justify-content:flex-start;padding:25px}
+.branch-card h3{width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.branch-card p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.college-portal .module-cards{grid-auto-rows:1fr}
+
+/* Admissions: the module takes the portal's fonts and colors */
+.admissions-entry{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:24px}
+.college-portal .adm{--adm-ink:var(--college-ink);--adm-muted:var(--college-muted);--adm-line:var(--college-border);--adm-ground:transparent;--adm-accent:var(--college-blue);--adm-accent-soft:#edf4fb;--adm-bad:#992f33;--adm-bad-soft:#fff1f1;font-family:inherit;padding:0 0 48px;min-height:0}
+.college-portal .adm .adm-primary:hover:not(:disabled){background:var(--college-blue);filter:brightness(.9)}
+.college-portal .adm input[type=checkbox]{width:17px;height:17px;min-width:0;min-height:0;padding:0;margin:0}
+.college-portal .adm-bar select{width:auto}
+.college-portal .adm-table th:first-child,.college-portal .adm-table td:first-child{width:1%}
+
+/* Admin access */
+.college-form .check-row{display:flex;align-items:center;gap:10px;font-weight:400}
+.portal .college-form .check-row input{width:17px;height:17px;min-width:0;min-height:0;padding:0;margin:0}
+.faculty-table td .status-pill{margin-left:10px}

@@ -38,7 +38,8 @@ test('Supabase schema is rerunnable, restricts non-admins, and records section h
   assert.ok(history.every(h=>h.actor_id==='11111111-1111-4111-8111-111111111111'));
   assert.equal((await db.query('select * from section_activity where section_id=$1',[other.id])).rows.length,1);
   await assert.rejects(db.query("insert into section_activity(section_id,kind,description) values ($1,'fake','Forged')",[section.id]),e=>e.code==='42501');
-  await assert.rejects(db.query('delete from branches'),e=>e.code==='42501');
+  await assert.rejects(db.query('delete from branches'),e=>['23503','23001'].includes(e.code),'A branch with sections cannot be deleted');
+  await assert.rejects(db.query('delete from sections where id=$1',[section.id]),e=>['23503','23001'].includes(e.code),'A section with students cannot be deleted');
   await db.query("insert into faculty(name,email,branch_id,designation) values ('Faculty One','faculty@college.edu',$1,'Assistant Professor')",[branch.id]);
   await assert.rejects(db.query("insert into faculty(name,email,branch_id,designation) values ('Duplicate','FACULTY@college.edu',$1,'Professor')",[branch.id]),e=>e.code==='23505');
   const dashboard=(await db.query('select public.college_dashboard(30) as summary')).rows[0].summary;
@@ -51,6 +52,18 @@ test('Supabase schema is rerunnable, restricts non-admins, and records section h
   assert.equal(dashboard.activity.at(-1).date,dashboard.period.to);
   assert.equal((await db.query('select public.college_dashboard(7) as summary')).rows[0].summary.activity.length,7);
   await assert.rejects(db.query('select public.college_dashboard(365)'),e=>e.code==='22023');
+  const spare=(await db.query("insert into sections(branch_id,year,name) values ($1,'3rd Year','Z') returning id",[branch.id])).rows[0];
+  const extra=(await db.query("insert into students(section_id,student_id,student_name,parent_name,phone) values ($1,'S9','Temp','P','9000000009') returning id",[spare.id])).rows[0];
+  await db.query("insert into feedback_records(section_id,student_id,feedback_type,content) values ($1,$2,'Other','x')",[spare.id,extra.id]);
+  await db.query("update students set student_name='Renamed' where id=$1",[extra.id]);
+  await db.query('delete from students where id=$1',[extra.id]);
+  assert.ok((await db.query('select description from section_activity where section_id=$1',[spare.id])).rows.some(h=>h.description==='Renamed (S9) removed'));
+  await assert.rejects(db.query('delete from sections where id=$1',[spare.id]),e=>['23503','23001'].includes(e.code),'Saved feedback keeps the section');
+  await db.query('delete from feedback_records where section_id=$1',[spare.id]);
+  await db.query('delete from sections where id=$1',[spare.id]);
+  assert.equal((await db.query('select * from section_activity where section_id=$1',[spare.id])).rows.length,0);
+  await db.exec(`set request.jwt.claims='{"app_metadata":{"role":"student"}}';`);
+  assert.equal((await db.query('delete from students returning id')).rows.length,0,'Non-admins delete nothing');
   await db.exec(`set request.jwt.claims='{"app_metadata":{"role":"student"},"user_metadata":{"role":"admin"}}';`);
   for(const table of ['branches','sections','students','attendance_records','feedback_records','section_campaigns','section_activity','faculty']) {
    assert.equal((await db.query(`select * from ${table}`)).rows.length,0,`${table} must hide data from non-admins`);

@@ -10,11 +10,14 @@ export function normalizeBranch(name, code) {
   if (!/^[A-Z0-9][A-Z0-9 &()/-]{0,19}$/.test(clean.code)) throw new Error('Use a branch code of up to 20 letters, numbers, or & ( ) / - .');
   return clean;
 }
-export function normalizeSection(branchId, year, name) {
+export function normalizeSectionName(name) {
   const normalized = name.trim().toUpperCase();
-  if (!branchId || !academicYears.includes(year)) throw new Error('Select a branch and year first.');
   if (!/^[A-Z0-9][A-Z0-9 -]{0,9}$/.test(normalized)) throw new Error('Use a section name of 1–10 letters, numbers, spaces, or hyphens.');
-  return {branch_id:branchId, year, name:normalized};
+  return normalized;
+}
+export function normalizeSection(branchId, year, name) {
+  if (!branchId || !academicYears.includes(year)) throw new Error('Select a branch and year first.');
+  return {branch_id:branchId, year, name:normalizeSectionName(name)};
 }
 export function databaseMessage(error) {
   if (['PGRST205','42P01','PGRST202'].includes(error?.code)) return 'Database setup is pending. Run supabase/schema.sql in the Supabase SQL Editor, then retry.';

@@ -1,5 +1,5 @@
 import {supabase} from './auth';
-import {normalizeBranch, normalizeSection, normalizeFaculty, databaseMessage} from './college.js';
+import {normalizeBranch, normalizeSection, normalizeSectionName, normalizeFaculty, databaseMessage} from './college.js';
 import {columns,validateRows} from './data.js';
 
 function client() {
@@ -11,6 +11,21 @@ async function result(query) {
   if(error) throw new Error(databaseMessage(error));
   return data;
 }
+// .single() reports a row that is already gone, or one the database refused to change.
+const update=(table,id,values,select='*')=>result(client().from(table).update(values).eq('id',id).select(select).single());
+async function remove(table,id,inUse) {
+  const {error}=await client().from(table).delete().eq('id',id).select('id').single();
+  if(error) throw new Error(['23503','23001'].includes(error.code)?inUse:databaseMessage(error));
+}
+export const updateBranch=(id,name,code)=>update('branches',id,normalizeBranch(name,code));
+export const deleteBranch=id=>remove('branches',id,'This branch still has sections or faculty. Delete or move them first.');
+export const updateSection=(id,name)=>update('sections',id,{name:normalizeSectionName(name)});
+export const deleteSection=id=>remove('sections',id,'This section still has students, feedback, saved setups or call history, so it cannot be deleted.');
+export const updateStudent=(id,student)=>update('students',id,studentRow(student));
+export const deleteStudent=id=>remove('students',id,'This student has attendance records, so they cannot be deleted.');
+export const updateFaculty=(id,values)=>update('faculty',id,normalizeFaculty(values),'*, branches(code,name)');
+export const deleteFaculty=id=>remove('faculty',id,'This faculty record is in use.');
+export const deleteFeedback=id=>remove('feedback_records',id,'This feedback is in use.');
 // Page all records: Supabase's default 1,000-row response limit must not hide students.
 async function all(query) {
   const rows=[];
@@ -27,13 +42,21 @@ export function fetchSections(branchId,year) {
 }
 export function addSection(branchId,year,name) { return result(client().from('sections').insert(normalizeSection(branchId,year,name)).select().single()); }
 export function fetchStudents(sectionId) { return all(()=>client().from('students').select('*').eq('section_id',sectionId).order('student_name').order('id')); }
-export function addStudents(sectionId,students) {
-  const checked=validateRows([columns,...students.map(s=>columns.map(c=>s[c]??''))],{type:'',language:'English'});
+const check=students=>validateRows([columns,...students.map(s=>columns.map(c=>s[c]??''))],{type:'',language:'English'});
+const toRow=s=>({student_id:s.student_id,student_name:s.student_name,parent_name:s.parent_name,phone:s.phone,
+  attendance:s.attendance===''||s.attendance==null?null:Number(s.attendance),marks:s.marks===''||s.marks==null?null:Number(s.marks),language:s.language||'English',feedback_topic:s.feedback_topic||'Class'});
+function studentRow(student) {
+  const [checked]=check([student]);
+  if(!checked||checked.errors.length) throw new Error(checked?checked.errors.join('. '):'Enter the student details.');
+  return toRow(checked);
+}
+export function addStudents(sectionId,students,{replace=false}={}) {
+  const checked=check(students);
   if(checked.some(s=>s.errors.length)) throw new Error('Correct the student list before saving.');
-  const rows=checked.map(s=>({section_id:sectionId,student_id:s.student_id,student_name:s.student_name,parent_name:s.parent_name,phone:s.phone,
-    attendance:s.attendance===''||s.attendance==null?null:Number(s.attendance),marks:s.marks===''||s.marks==null?null:Number(s.marks),language:s.language||'English',feedback_topic:s.feedback_topic||'Class'}));
-  // One statement makes the upload atomic; a duplicate never overwrites an existing student.
-  return result(client().from('students').insert(rows));
+  const rows=checked.map(s=>({section_id:sectionId,...toRow(s)}));
+  // One statement makes the upload atomic; existing students change only when replace is asked for.
+  const table=client().from('students');
+  return result(replace?table.upsert(rows,{onConflict:'section_id,student_id'}):table.insert(rows));
 }
 // Results of parent calls for one section, newest first.
 export function fetchCallFeedback(sectionId) {

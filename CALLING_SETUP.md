@@ -40,7 +40,13 @@ npm run dev
 
 ## Parent call list
 
-On a section's **Calling** tab, download the Excel format, fill it in, then **Upload and save**.
+A section's **Calling** tab lists every student saved in that section, so nothing needs uploading twice. To add more, download the Excel format there, fill it in, then **Upload and save**.
+
+**Call all parents** rings every parent number in the section at once. How many connect together depends on your Exotel channel limit and Sarvam rate limits; any that cannot start are listed.
+
+**Questions to ask in the call** on the same tab holds each section's questions, up to 25. It starts with the standard ones; edit, delete or add any. The call always ends by asking for other concerns.
+
+Extra Sarvam keys go in `SARVAM_API_KEY_2`, `_3` and so on. A key that is out of credits or rate limited hands over to the next during the call. Calls end after `EXOTEL_TIME_LIMIT_SECONDS` (default 1800).
 
 | Column | Required | Meaning |
 | --- | --- | --- |

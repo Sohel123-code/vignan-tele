@@ -39,7 +39,7 @@ The public API key cannot create tables or SQL functions. Missing database objec
 - **Navigation:** hamburger > Branches > branch dropdown > year > section. Selecting a section closes the drawer and opens its page, with Calling, Feedback, Students, and saved setups inside the page. Changing branch/year clears the previous section. The main Branches page still offers Add branch and Add section.
 - **Students:** upload CSV/XLSX, validate and edit, confirm, and save to the selected section. Existing student IDs are protected from overwrites. Lists can be exported.
 - **Feedback:** record a concern and move it from pending to reviewed to resolved.
-- **Calling:** upload the parent call list in Excel. Students are saved to the section and shown in one searchable table. Each parent can be called by an AI voice agent; results appear under Feedback.
+- **Calling:** the section's saved students are shown in one searchable table, with an optional Excel upload to add more and your own call questions per section. Each parent can be called by an AI voice agent; results appear under Feedback.
 - **Faculty:** add and view name, email, branch, and designation; search or filter by branch. Faculty email addresses are unique, ignoring case.
 
 Branches, sections, students, attendance, feedback, communication setups, activity history, and faculty are saved in Supabase. Unsaved forms do not survive a page reload. Older browser-local campaign records are not automatically imported into these tables.

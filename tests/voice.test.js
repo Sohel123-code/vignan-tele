@@ -55,7 +55,7 @@ test('call results are validated, WAV headers removed, and Exotel receives the s
 
 function fakeDb(writes){
  const contact={id:'p1',name:'Ravi',phone:'+919876543210',calling_campaigns:{section_id:'s1'},calling_upload_rows:[{student_id:'S1',student_name:'Asha',details:{attendance:'40'}}]};
- return {from(table){let op='select';const chain={select:()=>chain,eq:()=>chain,is:()=>chain,in:()=>chain,
+ return {from(table){let op='select';const chain={select:()=>chain,eq:()=>chain,is:()=>chain,in:()=>chain,order:()=>chain,limit:()=>chain,
    insert(row){op='insert';writes.push([table,row]);return chain;},update(row){op='update';writes.push([table,row]);return chain;},
    single:async()=>({data:{id:'a1'}}),maybeSingle:async()=>({data:table==='calling_contacts'?contact:null}),
    then(resolve){resolve({data:op!=='select'?null:table==='students'?[{student_id:'S1',attendance:88}]:[]});}};return chain;},rpc:async()=>({data:null})};
@@ -124,4 +124,38 @@ test('an exhausted Sarvam key hands over to the next, for replies and for listen
  const ears=speech.listen(8000,{onPartial(){},onFinal(){},onError:e=>errors.push(e)});
  sockets.at(-1).emit('close',1003);assert.equal(sockets.at(-1).key,'b');
  sockets.at(-1).emit('close',1003);assert.equal(sockets.length,2,'stops after trying every key');assert.equal(errors.length,0);ears.close();
+});
+
+test('a slow, failed or rate-limited reply is retried so the call carries on',async()=>{
+ let n=0;
+ const sarvam=createSarvam(['a'],{log:()=>{},fetcher:async()=>{n++;if(n===1)throw new Error('timeout');if(n===2)return new Response('{}',{status:503});return new Response('{"choices":[{"message":{"content":"ok"}}]}');}});
+ assert.equal(await sarvam.think([]),'ok');assert.equal(n,3);
+});
+
+test('speech recognition reconnects when it drops mid-call, keeping the audio sent meanwhile',async()=>{
+ const sockets=[];
+ const sarvam=createSarvam(['a'],{log:()=>{},Socket:class extends EventEmitter{constructor(){super();this.readyState=0;this.got=[];sockets.push(this);}send(d){this.got.push(JSON.parse(d).audio);}close(){}}});
+ const ears=sarvam.listen(8000,{onPartial(){},onFinal(){},onError(){}});
+ sockets[0].readyState=3;sockets[0].emit('close',1006);ears.send('chunk');await wait(20);
+ assert.equal(sockets.length,2);sockets[1].readyState=1;sockets[1].emit('open');assert.deepEqual(sockets[1].got,['chunk']);
+ ears.close();sockets[1].emit('close',1000);await wait(20);assert.equal(sockets.length,2,'a finished call does not reconnect');
+});
+
+test('if the voice fails once, or noise interrupts, the call keeps going',async()=>{
+ const socket=new EventEmitter(),sent=[],seen=[];let ears,speaks=0;socket.readyState=1;socket.send=d=>sent.push(JSON.parse(d));socket.close=()=>{};
+ const sarvam={speak:async()=>{if(++speaks===2)throw new Error('voice down');return Buffer.alloc(320);},think:async messages=>{seen.push(messages.map(m=>m.role));return 'How is the hostel?';},listen:(_r,h)=>{ears=h;return {send(){},close(){}};}};
+ runVoiceSession(socket,{sarvam,details:{students:'Asha',parent:'Ravi',language:'English'},onEnd(){},log:()=>{},silenceMs:10});
+ const emit=e=>socket.emit('message',JSON.stringify(e)),marks=()=>sent.filter(e=>e.event==='mark');
+ emit({event:'start',stream_sid:'s',start:{}});await wait(5);emit({event:'mark',mark:marks()[0].mark});
+ ears.onFinal('Yes.');await wait(5);assert.equal(marks().length,2,'the reply is spoken on the second try');
+ ears.onPartial('mmm noise');await wait(30);assert.ok(marks().length>2,'asks again after noise instead of staying silent');
+ ears.onFinal('Hello.');await wait(5);assert.ok(seen.at(-1).every((role,i,all)=>role!==all[i-1]),'turns still alternate');
+ emit({event:'stop'});
+});
+
+test('a call asks the saved questions in order, or the standard ones when none are given',async()=>{
+ const {systemPrompt}=await import('../server/lib/conversation.js');
+ const saved=systemPrompt({students:'Asha',language:languageFor('English'),questions:['Is the Wi-Fi good?']});
+ assert.match(saved,/1\. Is the Wi-Fi good\?\n   2\. Do you have any other concern/);assert.doesNotMatch(saved,/How is the hostel/);
+ assert.match(systemPrompt({students:'Asha',language:languageFor('English')}),/5\. How is the hostel\?\n   6\. How is the college bus/);
 });
